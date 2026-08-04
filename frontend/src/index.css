@@ -1,0 +1,96 @@
+/* Leaflet ships its CSS as a package file; import it here so the bundle is
+   self-contained (no CDN, works behind a strict CSP). CSS @import must come
+   first, before the Tailwind layers. */
+@import "leaflet/dist/leaflet.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #0a0e14;
+  color: #dde5f2;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The map is the only element allowed to be bright. Dark tiles keep a 2 a.m.
+   control room readable without the operator's pupils fighting the screen. */
+.leaflet-container {
+  background: #0a0e14;
+  font-family: inherit;
+}
+
+.leaflet-control-attribution {
+  background: rgba(10, 14, 20, 0.8) !important;
+  color: #7d8ba3 !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #7d8ba3 !important;
+}
+
+.leaflet-bar a {
+  background: #18202d !important;
+  color: #dde5f2 !important;
+  border-color: #2a3547 !important;
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #2e3a4d;
+  border-radius: 5px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3d4c63;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.fault-pin {
+  position: relative;
+}
+.fault-pin .ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  animation: pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+
+/* Respect users who have asked the OS to stop animating things. The pulse is
+   an attention cue, not information — everything it marks is also in the list. */
+@media (prefers-reduced-motion: reduce) {
+  .fault-pin .ring {
+    animation: none;
+    opacity: 0.35;
+    transform: scale(1.6);
+  }
+}
