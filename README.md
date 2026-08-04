@@ -1,0 +1,155 @@
+# Grid Sentinel
+
+**Live demo:** <!-- REPLACE: paste the public URL here --> `https://TODO.onrender.com`
+· **Demo video (5 min):** <!-- REPLACE --> `https://TODO`
+
+> The free tier sleeps after inactivity. The first request takes **40–60
+> seconds** to wake it. It is not broken — wait, then reload. The video is there
+> for exactly this reason.
+
+Fault localization and outage ticketing for a distribution board whose pole
+devices report **one bit**: *am I energized*.
+
+There is no sensor on the wire. No current, no voltage, no direction of flow.
+From pole-by-pole liveness and pole-by-pole GPS, Grid Sentinel works out **which
+span of low-tension wire broke**, groups every dark pole behind that break into
+**one ticket** with coordinates and a PIN code, refuses to raise tickets for dead
+modems and planned load shedding, and closes the ticket only when the telemetry
+says the lights are back on — not when someone clicks a button.
+
+The control room's problem was a two-hour hunt for the break. This turns it into
+a coordinate, in under a minute.
+
+---
+
+## Run it
+
+```bash
+git clone <REPO_URL> && cd grid-sentinel
+docker compose up
+```
+
+Then open **<http://localhost:8000>**. Nothing else to install, no migration
+step, no seed command — the container builds the console, brings up Postgres and
+seeds a 5,641-pole synthetic network on boot. First build takes 2–4 minutes.
+
+If something already owns port 8000: `HOST_PORT=8080 docker compose up`.
+
+**No API key is needed, for anything.** The one LLM feature degrades to a
+deterministic template and says so on screen.
+
+## See it work, in ninety seconds
+
+Open the **Simulator** tab in the left rail and press *"Snap an LT span"*. Within
+about twenty seconds a ticket appears with the span, the coordinates, the PIN
+code and the confidence. Press *Repair* and watch it verify and close itself.
+
+Or drive it from a shell:
+
+```bash
+# Break a span. The response tells you the ground truth, so you can mark
+# your own homework. The detector never sees it.
+curl -sX POST localhost:8000/api/v1/sim/fault/span \
+     -H 'content-type: application/json' -d '{"topology":"surveyed"}'
+
+sleep 25 && curl -s 'localhost:8000/api/v1/incidents?status=open'
+
+curl -sX POST localhost:8000/api/v1/sim/repair/SIM-0001    # closes itself
+```
+
+**Or run the whole acceptance checklist at once:**
+
+```bash
+pip install httpx && python3 scripts/demo.py --base-url http://localhost:8000
+```
+
+That drives every scenario the assignment's self-check asks for — one span fault,
+three simultaneous faults, a dead modem, a scheduled outage, an auto-verified
+repair, and a crew who claims a fix while the poles are still dark — and prints
+PASS/FAIL for each. It takes 4–6 minutes, most of it deliberate waiting.
+
+## What it does, and what it measures about itself
+
+Every number below was produced by a script in this repo, on the network in
+`data/`, against a ground-truth wiring file the detector never reads.
+
+| | Measured | How to reproduce |
+|---|---|---|
+| Navigation point within one span of the real break | **79.4%** surveyed / **66.3%** inferred topology, over 400 injected faults | `python scripts/eval_localization.py --trials 400` |
+| Exact parent pole reconstructed where the department never recorded the wiring | **72.4%** | `python scripts/eval_topology.py` |
+| False outage tickets from a modem dying with the line healthy | **0** in 100 trials | `python scripts/eval_localization.py` |
+| Lamp-circuit failures suppressed instead of dispatched | **100%** | `python scripts/eval_localization.py` |
+| Fault → localized ticket visible in the UI | **45.5 s p95** (target < 120 s), 10 of 10 detected | `python scripts/measure.py --base-url ...` |
+| Repair → ticket auto-verified from telemetry | **45.6 s p95** (target < 120 s), 10 of 10 verified | `python scripts/measure.py --base-url ...` |
+| Ingest sustained / burst | **127,919 msg/s**; 5,000-message burst in 0.09 s with nothing shed | `python scripts/measure.py --base-url ...` |
+| Operator console, incident list | **2.5 ms p95** (target < 2 s) | `python scripts/measure.py --base-url ...` |
+
+Every trial behind those five numbers is in
+[`docs/measurements.json`](docs/measurements.json), including the two extra
+tickets that run produced and why.
+
+The interesting half of the problem is that **60% of transformers have no
+recorded pole ordering** — the department never digitised which pole feeds which.
+Grid Sentinel infers the tree from geometry, tells the operator when it is
+looking at an inferred answer, reports a *search corridor in metres* instead of a
+false-precision pole ID, and learns real wiring constraints from every outage it
+resolves. That is [the centre of ARCHITECTURE.md](ARCHITECTURE.md#the-missing-topology--the-central-problem).
+
+## The documents
+
+| File | What is in it |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | The technical heart. Data flow diagram, ingest, schema, **the localization algorithm in enough detail to reimplement**, noise handling, the API table, UI reasoning, the AI feature, measured performance, and how this scales to thirty subdivisions. |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Run it, deploy it, every environment variable, and a troubleshooting section listing the failures I actually hit. |
+| [DECISIONS.md](DECISIONS.md) | Every meaningful decision, what I rejected, and my assumptions — plus what I know is fragile and what I would do with two more weeks. |
+| [AI-WORKFLOW.md](AI-WORKFLOW.md) | Which AI tools, what I delegated versus wrote, four cases where the AI was confidently wrong and how I caught it, and my best prompts. |
+
+## Repository layout
+
+```
+backend/app/
+  core/localize.py     THE CORE. Likelihood-based fault localization.
+  core/topology.py     The radial forest, and inferring it where it was never recorded.
+  core/state.py        Pole liveness. Silence is "unknown", never "dark".
+  core/ingest.py       Dedupe, ordering, stale retries, clock skew.
+  core/incidents.py    Ticket lifecycle and telemetry-verified restoration.
+  core/scheduled.py    Planned-shutdown suppression, by scope rather than time.
+  core/engine.py       The 3-second detection loop.
+  ai/brief.py          The one LLM feature, with its grounding check and fallback.
+  sim/                 Network generator and the physics-correct fault simulator.
+  api/                 REST + WebSocket.
+frontend/src/          The operator console.
+scripts/
+  demo.py              The acceptance checklist, PASS/FAIL.
+  eval_localization.py Localization accuracy against ground truth.
+  eval_topology.py     Inferred-wiring accuracy against ground truth.
+  measure.py           The five performance targets in the brief.
+data/                  Committed synthetic network. ground_truth_topology.csv is
+                       read ONLY by the simulator and the eval scripts.
+backend/tests/         40 tests, concentrated on the localizer.
+```
+
+## Development
+
+```bash
+cd backend && python -m pytest -q       # 40 tests
+ruff check backend/ scripts/            # clean
+```
+
+Full local-without-Docker instructions are in
+[DEPLOYMENT.md](DEPLOYMENT.md#local-development-without-docker).
+
+## Two things worth knowing before you review
+
+**No LLM is anywhere near the localization.** Finding the fault is a graph walk
+and a likelihood ratio — deterministic, sub-millisecond, free, and explainable
+line by line to an operator who does not trust it yet. The model writes the
+crew's field brief in English and Kannada from numbers that are already computed,
+and a grounding check throws away the whole response if it mentions an asset ID
+that was not in the payload. The reasoning is in
+[ARCHITECTURE.md](ARCHITECTURE.md#the-ai-feature).
+
+**The known-broken list is in [DECISIONS.md](DECISIONS.md#what-i-know-is-wrong-or-fragile),
+and it is honest.** The confidence bands separate weakly, the cold-start assumes
+every pole is lit, and the console is cramped below 1400 px. Those are written
+down rather than hoped past.

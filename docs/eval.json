@@ -1,0 +1,114 @@
+{
+  "network": {
+    "poles": 5641,
+    "dts": 67,
+    "feeders": 8,
+    "poles_with_device": 5184,
+    "dts_surveyed": 29,
+    "dts_inferred": 38,
+    "mean_inferred_edge_confidence": 0.456,
+    "observations_learned_from": 0,
+    "built_at": 1785839506.1333928
+  },
+  "span_faults": {
+    "surveyed": {
+      "trials": 200,
+      "exact_span": "47.8%",
+      "true_span_in_reported_corridor": "86.7%",
+      "nav_within_50m": "79.4%",
+      "nav_within_100m": "93.9%",
+      "nav_error_m": {
+        "median": 30.5,
+        "p90": 74.9,
+        "max": 209.4
+      },
+      "incidents_per_fault": {
+        "mean": 1.08,
+        "exactly_one": "88.5%"
+      },
+      "undetected": 5,
+      "corridor_spans_median": 3.0,
+      "corridor_length_m_median": 105.2,
+      "affected_set_recall": 0.885,
+      "affected_set_precision": 1.0,
+      "mean_confidence": 0.797,
+      "confidence_calibration": {
+        "high(>=0.72)": {
+          "n": 142,
+          "span_correct": "82.4%"
+        },
+        "medium(0.50-0.72)": {
+          "n": 33,
+          "span_correct": "72.7%"
+        },
+        "low(<0.50)": {
+          "n": 5,
+          "span_correct": "40.0%"
+        }
+      }
+    },
+    "inferred": {
+      "trials": 200,
+      "exact_span": "40.3%",
+      "true_span_in_reported_corridor": "67.4%",
+      "nav_within_50m": "66.3%",
+      "nav_within_100m": "84.5%",
+      "nav_error_m": {
+        "median": 34.6,
+        "p90": 115.3,
+        "max": 437.5
+      },
+      "incidents_per_fault": {
+        "mean": 1.17,
+        "exactly_one": "82.0%"
+      },
+      "undetected": 4,
+      "corridor_spans_median": 3,
+      "corridor_length_m_median": 106.4,
+      "affected_set_recall": 0.866,
+      "affected_set_precision": 0.886,
+      "mean_confidence": 0.615,
+      "confidence_calibration": {
+        "high(>=0.72)": {
+          "n": 16,
+          "span_correct": "75.0%"
+        },
+        "medium(0.50-0.72)": {
+          "n": 147,
+          "span_correct": "68.0%"
+        },
+        "low(<0.50)": {
+          "n": 18,
+          "span_correct": "44.4%"
+        }
+      }
+    }
+  },
+  "dt_faults": {
+    "trials": 50,
+    "identified_as_dt_fault": "94.0%"
+  },
+  "feeder_faults": {
+    "trials": 20,
+    "identified_as_feeder_fault": "100.0%"
+  },
+  "false_positives": {
+    "lamp_fault_with_poles_below": {
+      "trials": 86,
+      "suppressed_immediately": "94.2%",
+      "needed_the_15_min_hold": 5,
+      "false_outage_tickets_after_hold": 0,
+      "suppressed_overall": "100.0%"
+    },
+    "lamp_fault_on_leaf_pole": {
+      "trials": 14,
+      "raised_low_confidence_ticket": 14,
+      "note": "indistinguishable from the final span failing; reported, not suppressed"
+    },
+    "dead_modem_line_healthy": {
+      "trials": 100,
+      "false_outage_tickets": 0
+    }
+  },
+  "wall_seconds": 27.6
+}

@@ -1,0 +1,179 @@
+{
+  "measured_at": "2026-08-04T10:15:51.102196Z",
+  "base_url": "http://localhost:8010",
+  "network": {
+    "poles": 5641,
+    "dts": 67,
+    "feeders": 8,
+    "poles_with_device": 5184,
+    "dts_surveyed": 29,
+    "dts_inferred": 38,
+    "mean_inferred_edge_confidence": 0.456,
+    "observations_learned_from": 2,
+    "built_at": 1785838459.927049
+  },
+  "console": {
+    "target": "< 2000 ms",
+    "incident_list_ms": {
+      "median": 2.3,
+      "p95": 2.5,
+      "max": 3.7
+    },
+    "console_html_ms": 10.9,
+    "meets_target": true
+  },
+  "detection_and_restoration": {
+    "trials": 10,
+    "fault_to_ticket": {
+      "target": "< 120 s p95",
+      "detected": 10,
+      "median_s": 44.6,
+      "p95_s": 45.5,
+      "meets_target": true
+    },
+    "restoration_to_verified": {
+      "target": "< 120 s",
+      "verified": 10,
+      "median_s": 42.3,
+      "p95_s": 45.6,
+      "meets_target": true
+    },
+    "per_trial": [
+      {
+        "true_span": "P-022083 -> P-022084",
+        "reported_span": "P-022246 -> P-022086",
+        "exact": false,
+        "in_corridor": false,
+        "topology": "inferred",
+        "confidence": 0.533,
+        "detect_s": 44.5,
+        "verify_s": 42.0
+      },
+      {
+        "true_span": "P-021863 -> P-021864",
+        "reported_span": "P-021863 -> P-021864",
+        "exact": true,
+        "in_corridor": true,
+        "topology": "surveyed",
+        "confidence": 0.873,
+        "detect_s": 21.2,
+        "verify_s": 42.0
+      },
+      {
+        "true_span": "P-022485 -> P-022486",
+        "reported_span": "P-022485 -> P-022486",
+        "exact": true,
+        "in_corridor": true,
+        "topology": "surveyed",
+        "confidence": 0.62,
+        "detect_s": 45.5,
+        "verify_s": 44.6
+      },
+      {
+        "true_span": "P-024720 -> P-024721",
+        "reported_span": "P-024721 -> P-024722",
+        "exact": false,
+        "in_corridor": true,
+        "topology": "inferred",
+        "confidence": 0.679,
+        "detect_s": 45.5,
+        "verify_s": 45.1
+      },
+      {
+        "true_span": "P-025026 -> P-025027",
+        "reported_span": "P-025031 -> P-025032",
+        "exact": false,
+        "in_corridor": true,
+        "topology": "surveyed",
+        "confidence": 0.544,
+        "detect_s": 44.8,
+        "verify_s": 45.6
+      },
+      {
+        "true_span": "P-023156 -> P-023157",
+        "reported_span": "P-023156 -> P-023157",
+        "exact": true,
+        "in_corridor": true,
+        "topology": "inferred",
+        "confidence": 0.592,
+        "detect_s": 44.8,
+        "verify_s": 42.4
+      },
+      {
+        "true_span": "P-024889 -> P-024890",
+        "reported_span": "P-024890 -> P-024891",
+        "exact": false,
+        "in_corridor": true,
+        "topology": "surveyed",
+        "confidence": 0.761,
+        "detect_s": 44.7,
+        "verify_s": 39.2
+      },
+      {
+        "true_span": "P-025664 -> P-025665",
+        "reported_span": "P-025664 -> P-025665",
+        "exact": true,
+        "in_corridor": true,
+        "topology": "surveyed",
+        "confidence": 0.98,
+        "detect_s": 14.9,
+        "verify_s": 48.4
+      },
+      {
+        "true_span": "P-024616 -> P-024617",
+        "reported_span": "P-024617 -> P-024618",
+        "exact": false,
+        "in_corridor": true,
+        "topology": "inferred",
+        "confidence": 0.658,
+        "detect_s": 14.9,
+        "verify_s": 42.3
+      },
+      {
+        "true_span": "P-020267 -> P-020268",
+        "reported_span": "P-020254 -> P-020255",
+        "exact": false,
+        "in_corridor": false,
+        "topology": "inferred",
+        "confidence": 0.592,
+        "detect_s": 23.7,
+        "verify_s": 42.2
+      }
+    ]
+  },
+  "ingest_burst": {
+    "target": "5,000 messages in 10 s, no loss",
+    "messages": 5000,
+    "accepted": 5000,
+    "elapsed_s": 0.09,
+    "effective_rate_msg_s": 54801.1,
+    "accounted_for": 5000,
+    "unaccounted": 0,
+    "archive_rows_dropped": 0,
+    "rejection_reasons": {},
+    "archive_queue_depth_after": 4,
+    "archive_queue_high_water_all_time": 5005,
+    "meets_target": true
+  },
+  "ingest_sustained": {
+    "target": ">= 500 msg/s",
+    "duration_s": 25.0,
+    "messages_sent": 3199800,
+    "messages_accepted": 3198568,
+    "accept_rate": 1.0,
+    "throughput_msg_s": 127968.2,
+    "accepted_throughput_msg_s": 127918.9,
+    "batch_post_latency_ms": {
+      "median": 5.2,
+      "p95": 9.7
+    },
+    "meets_target": true
+  },
+  "engine_after": {
+    "passes": 314,
+    "last_pass_ms": 0.13,
+    "max_pass_ms": 26.69,
+    "started_at": 1785838459.786392,
+    "interval_s": 3.0
+  }
+}
