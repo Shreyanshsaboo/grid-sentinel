@@ -32,7 +32,7 @@ import asyncio
 import logging
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, insert, select
 
@@ -45,7 +45,7 @@ VALID_EVENTS = {"heartbeat", "power_lost", "power_restored", "boot"}
 
 
 def parse_ts(value) -> float | None:
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return float(value)
     if not isinstance(value, str) or not value:
         return None
@@ -82,7 +82,7 @@ def normalize(payload: dict, received_at: float) -> dict | None:
         "energized": bool(energized),
         "_ts_epoch": ts,
         "_received_at": received_at,
-        "seq": int(seq) if isinstance(seq, (int, float)) else None,
+        "seq": int(seq) if isinstance(seq, int | float) else None,
         "battery_mv": payload.get("battery_mv"),
         "rssi": payload.get("rssi"),
         "fw": payload.get("fw"),
@@ -148,8 +148,8 @@ class IngestPipeline:
             "pole_id": msg["pole_id"],
             "event": msg["event"],
             "energized": msg["energized"],
-            "device_ts": datetime.fromtimestamp(msg["_ts_epoch"], tz=timezone.utc),
-            "received_at": datetime.fromtimestamp(msg["_received_at"], tz=timezone.utc),
+            "device_ts": datetime.fromtimestamp(msg["_ts_epoch"], tz=UTC),
+            "received_at": datetime.fromtimestamp(msg["_received_at"], tz=UTC),
             "seq": msg["seq"] if msg["seq"] is not None else -1,
             "battery_mv": msg["battery_mv"],
             "rssi": msg["rssi"],
@@ -185,7 +185,7 @@ class IngestPipeline:
         while not self._stop.is_set():
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=interval)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             n = await self.flush_once()
             rows_since_prune += n
