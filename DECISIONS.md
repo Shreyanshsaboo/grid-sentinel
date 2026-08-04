@@ -6,6 +6,34 @@ ones to argue with.
 
 ---
 
+## 25. Cancelling a ticket suppresses its dark region until the poles come back
+
+**Chose:** remember the cancelled region — its pole set and signature — and
+filter any later hypothesis that matches it, with one line in the Filtered tab
+saying which cancellation is doing the filtering. The record is dropped as soon
+as any of those poles reports supply back.
+
+**Rejected:** treating cancel as "drop the ticket", which is what it did first.
+
+**Why.** The poles are still dark after a cancellation — that is the normal
+case, because the usual reason to cancel is darkness the operator can explain
+and the system cannot. The next detection pass re-localized the same region,
+`_find_match` looked only at *open* tickets, found nothing, and raised the
+identical fault under a new id forty seconds later. Cancel, watch it come back,
+cancel again. An operator judgement that does not stick is worse than no button
+at all.
+
+The expiry matters as much as the suppression: the ruling was about one stretch
+of darkness, not about that wire forever. Once the region reports supply back
+the record goes, and a genuine fault there tomorrow raises a ticket normally.
+Both directions have tests, and the suppression is logged once per cancellation
+rather than once per pass so decision 11 — everything suppressed is visible,
+with a sentence — does not turn the Filtered tab into a heartbeat.
+
+**ASSUMPTION:** cancelling means "this dark region is not a dispatch", not "this
+particular ticket is untidy". If the department wants the second meaning, this
+is the entry to argue with.
+
 ## 24. Scheduled-outage scope is scored over the whole scope, not per hypothesis
 
 **Chose:** compare the published shutdown's scope against how much of that
