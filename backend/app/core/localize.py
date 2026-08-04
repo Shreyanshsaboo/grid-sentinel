@@ -338,7 +338,7 @@ class Localizer:
         incident rather than sit on it.
         """
         onset = self._dark_since(pole_id) or now
-        below = [p for p in self.g.descendants(pole_id, include_self=False)]
+        below = self.g.descendants(pole_id, include_self=False)
         monitored_below = [p for p in below if self._gasp_prob(p, onset) > 0]
         support = 1.0
         for p in monitored_below:
@@ -514,7 +514,7 @@ class Localizer:
         # ---- assemble --------------------------------------------------------
         total = sum(rel_likelihoods)
         spans: list[CandidateSpan] = []
-        for (parent_id, child_id), rel in zip(corridor_edges, rel_likelihoods):
+        for (parent_id, child_id), rel in zip(corridor_edges, rel_likelihoods, strict=False):
             s = self._span(parent_id, child_id)
             s.posterior = rel / total if total else 0.0
             spans.append(s)

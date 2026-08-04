@@ -87,10 +87,7 @@ class SpatialGrid:
     def __init__(self, points: dict[str, tuple[float, float]], cell_m: float = 120.0):
         self.points = points
         self.cell_m = cell_m
-        if points:
-            any_lat = next(iter(points.values()))[0]
-        else:
-            any_lat = 12.95
+        any_lat = next(iter(points.values()))[0] if points else 12.95
         self.mlat, self.mlon = metres_per_degree(any_lat)
         self.dlat = cell_m / self.mlat
         self.dlon = cell_m / self.mlon

@@ -401,9 +401,11 @@ class NetworkGraph:
                     c = edge_cost(v, w, d)
                     if c < math.inf:
                         heapq.heappush(heap, (c, v, w))
-                        if w not in second_cost or c < second_cost[w]:
-                            if w not in best_cost or c > best_cost.get(w, -1):
-                                second_cost[w], second_parent[w] = c, v
+                        # Track the runner-up so `edge_conf` can report a real
+                        # margin rather than a flat guess.
+                        if ((w not in second_cost or c < second_cost[w])
+                                and (w not in best_cost or c > best_cost.get(w, -1))):
+                            second_cost[w], second_parent[w] = c, v
             # Poles the grid never linked (isolated survey outliers) fall through
             # and are picked up by the orphan pass below.
 
@@ -451,7 +453,7 @@ class NetworkGraph:
 
     def _compute_depths(self) -> None:
         self.depth, self.subtree_size = {}, {}
-        for dt_id, roots in self.dt_roots.items():
+        for roots in self.dt_roots.values():
             for r in roots:
                 stack = [(r, 0)]
                 order: list[str] = []
