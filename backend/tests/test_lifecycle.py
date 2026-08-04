@@ -1,0 +1,258 @@
+"""Ticket lifecycle, restoration verification, and suppression.
+
+The claim under test is the one the department cares about most: "fixed" means
+the poles are lit again, as measured, not as claimed.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.config import Settings
+from app.core.incidents import (
+    STATUS_ACKNOWLEDGED,
+    STATUS_CLOSED,
+    STATUS_DETECTED,
+    STATUS_RESOLVED,
+    STATUS_VERIFIED,
+    IncidentManager,
+)
+from app.core.localize import Localizer
+from app.core.scheduled import ScheduledOutageService, Window
+from app.models import Base, Incident
+from tests.conftest import fresh_state, gasp, heartbeat, restore, straight_line
+
+
+@pytest_asyncio.fixture
+async def session_factory(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/t.db")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
+def settings_for_tests() -> Settings:
+    s = Settings()
+    s.debounce_s = 0.0
+    s.debounce_large_s = 0.0
+    s.debounce_large_poles = 2
+    s.restore_hold_s = 0.0
+    return s
+
+
+async def raise_one(session_factory, g, state, now, sched=None):
+    mgr = IncidentManager(g, state, session_factory,
+                          sched or ScheduledOutageService(), settings_for_tests())
+    res = Localizer(g, state).run(["D-0001"], now=now)
+    await mgr.apply(res, now=now)            # first sighting starts the debounce
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 1), now=now + 1)
+    return mgr
+
+
+@pytest.mark.asyncio
+async def test_a_fault_becomes_exactly_one_ticket(session_factory):
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+
+    mgr = await raise_one(session_factory, g, state, now)
+
+    assert len(mgr.open) == 1
+    inc = next(iter(mgr.open.values()))
+    async with session_factory() as s:
+        row = await s.get(Incident, inc.id)
+    assert row.status == STATUS_DETECTED
+    assert (row.span_from, row.span_to) == ("P-004", "P-005")
+    assert row.detect_latency_s is not None and row.detect_latency_s < 5
+
+
+@pytest.mark.asyncio
+async def test_restoration_is_verified_from_telemetry_without_anyone_clicking(
+    session_factory,
+):
+    """Nobody acknowledges, nobody marks it resolved. The poles come back and
+    the ticket closes itself - which is what happens when a fault self-clears
+    or a crew fixes it without touching the console."""
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+
+    restore(state, ["P-005", "P-006", "P-007", "P-008"], now + 100)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 101), now=now + 101)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 102), now=now + 102)
+
+    async with session_factory() as s:
+        row = await s.get(Incident, inc_id)
+    assert row.status == STATUS_CLOSED
+    assert row.verified_at is not None
+    assert row.restored_fraction >= 0.85
+    assert mgr.metrics["auto_verified"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_crew_marking_it_fixed_while_the_poles_are_dark_is_disputed(
+    session_factory,
+):
+    """The system does not believe him. The ticket stays open and says so."""
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+
+    await mgr.transition(inc_id, STATUS_ACKNOWLEDGED, "operator")
+    result = await mgr.transition(inc_id, STATUS_RESOLVED, "lineman-07")
+
+    async with session_factory() as s:
+        row = await s.get(Incident, inc_id)
+    assert row.status == STATUS_RESOLVED
+    assert row.restoration_disputed is True
+    assert "still dark" in result["message"] or "0%" in result["message"]
+    assert mgr.metrics["disputed_resolutions"] == 1
+
+    # And it cannot be forced closed.
+    with pytest.raises(ValueError):
+        await mgr.close(inc_id, actor="lineman-07")
+
+
+@pytest.mark.asyncio
+async def test_the_dispute_clears_once_the_telemetry_agrees(session_factory):
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+    await mgr.transition(inc_id, STATUS_ACKNOWLEDGED, "operator")
+    await mgr.transition(inc_id, STATUS_RESOLVED, "lineman-07")
+
+    restore(state, ["P-005", "P-006", "P-007", "P-008"], now + 200)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 201), now=now + 201)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 202), now=now + 202)
+
+    async with session_factory() as s:
+        row = await s.get(Incident, inc_id)
+    assert row.status in (STATUS_VERIFIED, STATUS_CLOSED)
+    assert row.restoration_disputed is False
+
+
+@pytest.mark.asyncio
+async def test_partial_restoration_does_not_close_the_ticket(session_factory):
+    """Two of four poles come back. That is not a restoration."""
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+
+    restore(state, ["P-007", "P-008"], now + 100)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 101), now=now + 101)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 102), now=now + 102)
+
+    async with session_factory() as s:
+        row = await s.get(Incident, inc_id)
+    assert row.status == STATUS_DETECTED
+    assert inc_id in mgr.open
+
+
+@pytest.mark.asyncio
+async def test_a_published_load_shedding_window_raises_no_ticket(session_factory):
+    """The whole transformer goes dark inside a published window, and the dark
+    region matches the scope of the planned work."""
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    sched = ScheduledOutageService()
+    sched.windows["SO-1"] = Window(id="SO-1", scope="dt", target_id="D-0001",
+                                   start=now - 300, end=now + 3600,
+                                   reason="Load shedding - scheduled rotation")
+    gasp(state, [f"P-{i:03d}" for i in range(1, 9)], now)
+
+    mgr = await raise_one(session_factory, g, state, now, sched)
+
+    assert mgr.open == {}
+    assert mgr.metrics["suppressed"] == 1
+    assert sched.windows["SO-1"].confirmed_by_telemetry is True
+
+
+@pytest.mark.asyncio
+async def test_a_real_fault_during_a_planned_window_is_still_ticketed(session_factory):
+    """Right time, wrong shape. A published shutdown of the whole transformer
+    does not explain four poles going dark half way down the line, and treating
+    the feed as gospel would blind the control room for the whole window."""
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    sched = ScheduledOutageService()
+    sched.windows["SO-1"] = Window(id="SO-1", scope="dt", target_id="D-0001",
+                                   start=now - 300, end=now + 3600,
+                                   reason="Load shedding - scheduled rotation")
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+
+    mgr = await raise_one(session_factory, g, state, now, sched)
+
+    assert len(mgr.open) == 1
+    assert mgr.metrics["suppressed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_the_ticket_carries_an_audit_trail(session_factory):
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+    await mgr.transition(inc_id, STATUS_ACKNOWLEDGED, "operator")
+    restore(state, ["P-005", "P-006", "P-007", "P-008"], now + 100)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 101), now=now + 101)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 102), now=now + 102)
+
+    from sqlalchemy import select
+
+    from app.models import IncidentEvent
+    async with session_factory() as s:
+        events = (await s.execute(
+            select(IncidentEvent).where(IncidentEvent.incident_id == inc_id)
+            .order_by(IncidentEvent.id))).scalars().all()
+
+    kinds = [e.kind for e in events]
+    assert kinds[0] == "detected"
+    assert "acknowledged" in kinds
+    assert "verified" in kinds and "closed" in kinds
+    assert all(e.message for e in events), "every audit entry must be readable"
+
+
+@pytest.mark.asyncio
+async def test_an_outage_teaches_the_system_about_the_wiring(session_factory):
+    """A resolved outage on an un-surveyed transformer is free survey data: the
+    poles that stayed lit cannot be downstream of the poles that went dark."""
+    g = straight_line(8, surveyed=False)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+    heartbeat(state, ["P-001", "P-002"], now + 20)
+    mgr = await raise_one(session_factory, g, state, now + 25)
+    inc_id = next(iter(mgr.open))
+
+    restore(state, ["P-005", "P-006", "P-007", "P-008"], now + 100)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 101), now=now + 101)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 102), now=now + 102)
+
+    async with session_factory() as s:
+        row = await s.get(Incident, inc_id)
+    assert row.status == STATUS_CLOSED
+    assert g.observations.incidents_seen == 1
+    # "P-005 is not upstream of P-001" is now a hard constraint on re-inference.
+    assert "P-001" in g.observations.forbidden.get("P-005", set())
