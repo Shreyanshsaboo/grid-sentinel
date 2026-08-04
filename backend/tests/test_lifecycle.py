@@ -256,3 +256,47 @@ async def test_an_outage_teaches_the_system_about_the_wiring(session_factory):
     assert g.observations.incidents_seen == 1
     # "P-005 is not upstream of P-001" is now a hard constraint on re-inference.
     assert "P-001" in g.observations.forbidden.get("P-005", set())
+
+
+@pytest.mark.asyncio
+async def test_an_open_ticket_survives_a_restart_and_can_still_verify(session_factory):
+    """Restarting the process must not orphan the tickets it was holding.
+
+    Open tickets live in memory during a run and are mirrored to the database.
+    If a restart reloads only the rows, the ticket becomes a zombie: nothing
+    checks it for restoration, so it can never close, and new evidence for the
+    same wire raises a *second* ticket beside it. This is the regression test for
+    that - the second manager is a cold process reading the same database.
+    """
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+
+    # --- the process dies here and a new one comes up ---
+    revived = IncidentManager(g, state, session_factory,
+                              ScheduledOutageService(), settings_for_tests())
+    await revived.load_open()
+
+    assert inc_id in revived.open, "the open ticket was not carried into memory"
+    carried = revived.open[inc_id]
+    assert carried.affected == {"P-005", "P-006", "P-007", "P-008"}
+    assert carried.monitored == carried.affected
+    assert carried.hypothesis.signature == mgr.open[inc_id].hypothesis.signature
+
+    # Evidence for the same fault must update the carried ticket, not add one.
+    await revived.apply(Localizer(g, state).run(["D-0001"], now=now + 5), now=now + 5)
+    assert list(revived.open) == [inc_id]
+
+    # And the poles coming back must still close it.
+    restore(state, ["P-005", "P-006", "P-007", "P-008"], now + 100)
+    await revived.apply(Localizer(g, state).run(["D-0001"], now=now + 101), now=now + 101)
+    await revived.apply(Localizer(g, state).run(["D-0001"], now=now + 102), now=now + 102)
+
+    async with session_factory() as s:
+        row = await s.get(Incident, inc_id)
+    assert row.status == STATUS_CLOSED
+    assert row.restored_fraction >= 0.85
+

@@ -44,7 +44,14 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from app.core.localize import KIND_DT, KIND_FEEDER, FaultHypothesis, LocalizationResult
+from app.core.localize import (
+    KIND_DT,
+    KIND_FEEDER,
+    CandidateSpan,
+    Factor,
+    FaultHypothesis,
+    LocalizationResult,
+)
 from app.core.scheduled import ScheduledOutageService
 from app.core.state import LIVE, StateStore
 from app.core.topology import NetworkGraph
@@ -77,6 +84,23 @@ MATCH_JACCARD = 0.30
 
 def _dt(ts: float) -> datetime:
     return datetime.fromtimestamp(ts, tz=UTC)
+
+
+def _ts(dt: datetime | None) -> float | None:
+    return dt.timestamp() if dt else None
+
+
+def _span_from_dict(d: dict) -> CandidateSpan:
+    """Inverse of `CandidateSpan.as_dict`, used when reloading tickets."""
+    frm, to = d.get("from") or [0.0, 0.0], d.get("to") or [0.0, 0.0]
+    return CandidateSpan(
+        from_pole=d.get("from_pole"), to_pole=d.get("to_pole", ""),
+        from_lat=frm[0], from_lon=frm[1], to_lat=to[0], to_lon=to[1],
+        length_m=d.get("length_m", 0.0),
+        edge_confidence=d.get("edge_confidence", 0.0),
+        source=d.get("source", "inferred"),
+        posterior=d.get("posterior", 0.0),
+    )
 
 
 @dataclass
@@ -140,13 +164,76 @@ class IncidentManager:
         return f"INC-{datetime.fromtimestamp(now, tz=UTC):%Y%m%d}-{self._seq:04d}"
 
     async def load_open(self) -> None:
+        """Rebuild the working set of open tickets after a restart.
+
+        This has to reconstitute the `LiveIncident` objects, not just advance the
+        id counter. An open ticket that exists only as a database row is a
+        zombie: `_check_restoration` never sees it, so it can never verify or
+        close, and `_find_match` cannot match new evidence to it, so the same
+        snapped wire raises a second ticket. Restart the container mid-outage and
+        the console fills with tickets nothing can ever clear.
+        """
         async with self.session_factory() as session:
             rows = (await session.execute(
                 select(Incident).where(Incident.status.in_(OPEN_STATUSES)))).scalars().all()
         for r in rows:
             self._seq = max(self._seq, int(r.id.split("-")[-1]))
+            self.open[r.id] = self._from_row(r)
         if rows:
-            log.info("%d open incidents carried over from the previous run", len(rows))
+            log.info("%d open incidents carried over from the previous run: %s",
+                     len(rows), ", ".join(r.id for r in rows))
+
+    def _from_row(self, row: Incident) -> LiveIncident:
+        """A database row back into the object the detection loop works with.
+
+        `confirmed_dark` is not persisted - it is the list of poles that actually
+        gasped, which only matters while a hypothesis is inside its debounce
+        window, and a ticket that exists is past that. Everything the loop needs
+        after the ticket exists (identity for matching, the affected set for
+        restoration) is on the row.
+        """
+        affected = list(row.affected_poles or [])
+        hyp = FaultHypothesis(
+            kind=row.kind, dt_id=row.dt_id, feeder_id=row.feeder_id,
+            span_from=row.span_from, span_to=row.span_to,
+            nav_lat=row.nav_lat, nav_lon=row.nav_lon,
+            pincode=row.pincode or "", ward=row.ward or "",
+            pincode_inferred=bool(row.pincode_inferred),
+            candidate_spans=[_span_from_dict(s) for s in (row.candidate_spans or [])],
+            corridor=list(row.search_corridor or []),
+            corridor_length_m=row.corridor_length_m or 0.0,
+            affected_poles=affected,
+            confirmed_dark=[],
+            monitored_dark=row.monitored_dark_count or 0,
+            households=row.households_affected or 0,
+            confidence=row.confidence, band=row.confidence_band,
+            factors=[Factor(name=f.get("name", ""), weight=f.get("weight", 0.0),
+                            detail=f.get("detail", ""))
+                     for f in (row.confidence_factors or [])],
+            topology_source=row.topology_source,
+            first_symptom_at=row.first_symptom_at.timestamp(),
+        )
+        # `affected_poles` is capped at 3,000 on write, so on a feeder outage
+        # larger than that the restored fraction is computed over the sample we
+        # kept. It is a fraction either way, and the cap exists to keep one row
+        # from being a megabyte.
+        monitored = {p for p in affected
+                     if self.state.states.get(p) and self.state.states[p].has_device}
+        return LiveIncident(
+            id=row.id, hypothesis=hyp, status=row.status,
+            detected_at=row.detected_at.timestamp(),
+            affected=set(affected), monitored=monitored,
+            restored_fraction=row.restored_fraction or 0.0,
+            restoration_disputed=bool(row.restoration_disputed),
+            scheduled_outage_id=row.scheduled_outage_id,
+            acknowledged_at=_ts(row.acknowledged_at),
+            crew_assigned_at=_ts(row.crew_assigned_at),
+            crew_id=row.crew_id,
+            resolved_at=_ts(row.resolved_at),
+            resolved_by=row.resolved_by,
+            verified_at=_ts(row.verified_at),
+            ai_brief=row.ai_brief,
+        )
 
     # -- the detection pass --------------------------------------------------
 
