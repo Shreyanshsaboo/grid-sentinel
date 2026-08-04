@@ -31,11 +31,17 @@ WHAT KEEPS IT HONEST
 --------------------
 1. Structured output (`output_config.format`) - the response is always a valid
    brief object or it is not used at all.
-2. A grounding check. Every pole ID, PIN code and numeric quantity the model
-   emits must appear in the payload we sent it. If it invents one, we throw the
-   whole response away and fall back to the template. Hallucinating an asset ID
-   into a dispatch instruction is the failure that would end this feature's
-   life in production, so it is checked rather than hoped for.
+2. A grounding check. Every pole, transformer, feeder and substation ID, and
+   every PIN-shaped six-digit number, must appear in the payload we sent. If
+   the model invents one we throw the whole response away and fall back to the
+   template. Hallucinating an asset ID into a dispatch instruction is the
+   failure that would end this feature's life in production, so it is checked
+   rather than hoped for.
+   It is a check over identifiers, not over arithmetic: a fabricated *quantity*
+   ("about 400 households" when the record says 38) would pass. That gap is
+   listed in DECISIONS.md rather than papered over, and it is bounded by the
+   model having no numeric authority - the span, coordinates, confidence and
+   impact are all rendered from the record on the same screen.
 3. A deterministic template renderer that produces the same brief in plainer
    language, used whenever the key is missing, the model is slow, the response
    fails validation, or the request is refused. The console labels which one
