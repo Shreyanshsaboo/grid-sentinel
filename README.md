@@ -38,11 +38,31 @@ If something already owns port 8000: `HOST_PORT=8080 docker compose up`.
 **No API key is needed, for anything.** The one LLM feature degrades to a
 deterministic template and says so on screen.
 
-## See it work, in ninety seconds
+## See it work, in thirty seconds
 
-Open the **Simulator** tab in the left rail and press *"Snap an LT span"*. Within
-about twenty seconds a ticket appears with the span, the coordinates, the PIN
-code and the confidence. Press *Repair* and watch it verify and close itself.
+Open the **Simulator** tab in the left rail, press *"Snap an LT span"*, then
+press *"skip the wait"*.
+
+A card appears at the top of that tab showing three things side by side:
+
+- **what was really broken** — the span, the poles that truly went dark, and how
+  many dying gasps actually made it out of the fleet. Only the simulator knows
+  this; it reads a ground-truth wiring file the detector never touches.
+- **what the system concluded** — the ticket id, the span it named, its
+  confidence, and how long it took to get there, from telemetry alone.
+- **how far apart those two are** — `exact span`, `inside corridor`, or
+  `off target`, with the distance in metres a crew would actually walk.
+
+Press *Repair this fault* on the card and watch the same ticket verify itself
+from restoration telemetry and close. Nobody clicks "done" anywhere in that
+sequence.
+
+**"skip the wait"** exists because two waits in this pipeline are deliberate: a
+dark region has to persist before it becomes a ticket, and restoration has to
+hold before it is believed. The button ages those two clocks and delivers the
+telemetry already in flight. It moves clocks, never evidence — nothing is
+asserted that the devices were not about to send anyway. Ignore it and wait out
+the real 40 seconds if you would rather; the result is identical.
 
 Or drive it from a shell:
 
@@ -52,10 +72,18 @@ Or drive it from a shell:
 curl -sX POST localhost:8000/api/v1/sim/fault/span \
      -H 'content-type: application/json' -d '{"topology":"surveyed"}'
 
-sleep 25 && curl -s 'localhost:8000/api/v1/incidents?status=open'
+# Skip the debounce, then read the scoreboard: every injected fault, the
+# ticket it produced, and how far that ticket's answer is from the truth.
+curl -sX POST 'localhost:8000/api/v1/sim/fast-forward?seconds=120'
+curl -s localhost:8000/api/v1/sim/state
 
 curl -sX POST localhost:8000/api/v1/sim/repair/SIM-0001    # closes itself
+curl -sX POST 'localhost:8000/api/v1/sim/fast-forward?seconds=60'
 ```
+
+Repairing one fault closes one ticket. *"Repair everything"* is a separate,
+clearly-marked button that clears the whole board at once — use the per-fault
+button when you want to work a single outage while others stay open.
 
 **Or run the whole acceptance checklist at once:**
 
