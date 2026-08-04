@@ -10,11 +10,13 @@ import time
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings
 from app.core.incidents import (
     STATUS_ACKNOWLEDGED,
+    STATUS_CANCELLED,
     STATUS_CLOSED,
     STATUS_DETECTED,
     STATUS_RESOLVED,
@@ -23,7 +25,7 @@ from app.core.incidents import (
 )
 from app.core.localize import Localizer
 from app.core.scheduled import ScheduledOutageService, Window
-from app.models import Base, Incident
+from app.models import Base, Incident, SuppressedEvent
 from tests.conftest import fresh_state, gasp, heartbeat, restore, straight_line
 
 
@@ -499,3 +501,62 @@ async def test_the_tail_of_a_planned_shutdown_is_not_a_new_fault(session_factory
     if res.hypotheses:
         _, verdict = mgr._suppression_check(res.hypotheses[0], now + 1200)
         assert verdict == "partial", "after the tail, an unexplained dark region is a fault"
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_ticket_does_not_hand_it_straight_back(session_factory):
+    """The poles stay dark after a cancellation - that is the normal case, since
+    the usual reason to cancel is darkness the system cannot explain. Without a
+    memory of the ruling the next detection pass re-raises the identical fault
+    under a new id, and the operator's judgement means nothing.
+    """
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+    await mgr.transition(inc_id, STATUS_CANCELLED, actor="Control Room", now=now + 2)
+    assert mgr.open == {}
+
+    # The line is still dark, and the localizer still reports it. Several passes.
+    for t in (5, 45, 120):
+        res = Localizer(g, state).run(["D-0001"], now=now + t)
+        await mgr.apply(res, now=now + t)
+
+    async with session_factory() as s:
+        rows = (await s.execute(select(Incident))).scalars().all()
+    assert [r.id for r in rows] == [inc_id], "cancelling must not re-raise the same fault"
+    assert [r.status for r in rows] == [STATUS_CANCELLED]
+
+    # The reason is visible rather than silent, and logged once, not per pass.
+    async with session_factory() as s:
+        supp = (await s.execute(select(SuppressedEvent))).scalars().all()
+    assert [e.reason for e in supp] == ["cancelled_by_operator"]
+
+
+@pytest.mark.asyncio
+async def test_a_cancellation_expires_when_the_line_comes_back(session_factory):
+    """The ruling was about one stretch of darkness. Once the poles report supply
+    back, a later fault on the same span has to be free to raise a ticket."""
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], now)
+
+    mgr = await raise_one(session_factory, g, state, now)
+    first = next(iter(mgr.open))
+    await mgr.transition(first, STATUS_CANCELLED, actor="Control Room", now=now + 2)
+
+    restore(state, ["P-005", "P-006", "P-007", "P-008"], now + 60)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 61), now=now + 61)
+    assert mgr.cancelled == {}, "a lit region is no longer under an operator's ruling"
+
+    # The wire goes down again an hour later: a new fault, and a new ticket.
+    later = now + 3600
+    gasp(state, ["P-005", "P-006", "P-007", "P-008"], later)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=later), now=later)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=later + 1), now=later + 1)
+    assert len(mgr.open) == 1
+    assert next(iter(mgr.open)) != first

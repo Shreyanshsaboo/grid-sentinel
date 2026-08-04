@@ -113,6 +113,34 @@ class Pending:
 
 
 @dataclass
+class Cancelled:
+    """A dark region an operator has ruled is not a dispatch.
+
+    Cancelling has to outlive the ticket. The poles are still dark after the
+    operator cancels - that is the normal case, since the usual reason to cancel
+    is that the darkness is explained by something the system cannot see - so the
+    very next detection pass re-localizes the same region, `_find_match` looks
+    only at open tickets, finds nothing, and raises the same fault again under a
+    new id. The operator cancels, the ticket comes back, and the console teaches
+    them that their judgement does not stick.
+
+    So the region is remembered instead, and a hypothesis matching it is filtered
+    rather than ticketed. The record is dropped as soon as the region reports
+    supply back: the operator's judgement was about *this* darkness, and a fresh
+    outage on the same wire tomorrow deserves a fresh ticket.
+    """
+
+    incident_id: str
+    signature: str
+    dt_id: str | None
+    feeder_id: str | None
+    affected: set[str]
+    at: float
+    logged: bool = False
+    suppressed_count: int = 0
+
+
+@dataclass
 class LiveIncident:
     """Working copy of an open ticket. Mirrored to the database on change."""
 
@@ -152,11 +180,13 @@ class IncidentManager:
         self.broadcast = broadcast          # async callable(event: dict)
         self.open: dict[str, LiveIncident] = {}
         self.pending: dict[str, Pending] = {}
+        self.cancelled: dict[str, Cancelled] = {}
         self.recent_closed: list[str] = []
         self._seq = 0
         self.metrics = {
             "raised": 0, "suppressed": 0, "auto_verified": 0,
             "disputed_resolutions": 0, "device_alerts": 0,
+            "cancelled_regions": 0, "suppressed_after_cancel": 0,
             "detect_latency_s": [], "verify_latency_s": [],
         }
 
@@ -179,9 +209,19 @@ class IncidentManager:
         async with self.session_factory() as session:
             rows = (await session.execute(
                 select(Incident).where(Incident.status.in_(OPEN_STATUSES)))).scalars().all()
+            # Cancellations are carried over too, for the same reason: a region
+            # an operator ruled on before the restart is still dark after it, and
+            # forgetting the ruling would raise the ticket they just dismissed.
+            # `_expire_cancelled` drops the stale ones on the first pass.
+            cancelled = (await session.execute(
+                select(Incident).where(Incident.status == STATUS_CANCELLED)
+                .order_by(Incident.closed_at.desc()).limit(50))).scalars().all()
         for r in rows:
             self._seq = max(self._seq, int(r.id.split("-")[-1]))
             self.open[r.id] = self._from_row(r)
+        for r in cancelled:
+            self._seq = max(self._seq, int(r.id.split("-")[-1]))
+            self._remember_cancelled(r, None, _ts(r.closed_at) or time.time())
         if rows:
             log.info("%d open incidents carried over from the previous run: %s",
                      len(rows), ", ".join(r.id for r in rows))
@@ -240,10 +280,19 @@ class IncidentManager:
 
     # -- the detection pass --------------------------------------------------
 
-    async def apply(self, result: LocalizationResult, now: float | None = None) -> list[dict]:
-        """Fold one localization pass into the ticket set. Returns UI events."""
+    async def apply(self, result: LocalizationResult, now: float | None = None,
+                    full_sweep: bool = False) -> list[dict]:
+        """Fold one localization pass into the ticket set. Returns UI events.
+
+        `full_sweep` says the localizer looked at every transformer, which makes
+        `result.sensor_alerts` an authoritative list rather than a partial one -
+        the only condition under which an alert that has stopped being reported
+        can safely be cleared.
+        """
         now = now or time.time()
         events: list[dict] = []
+
+        self._expire_cancelled(now)
 
         matched_ids: set[str] = set()
         for hyp in result.hypotheses:
@@ -252,6 +301,12 @@ class IncidentManager:
                 matched_ids.add(inc.id)
                 if await self._update(inc, hyp, now):
                     events.append({"type": "incident_updated", "incident_id": inc.id})
+                continue
+            cancelled = self._find_cancelled(hyp)
+            if cancelled is not None:
+                ev = await self._note_cancelled(cancelled, hyp, now)
+                if ev:
+                    events.append(ev)
                 continue
             ev = await self._consider(hyp, now)
             if ev:
@@ -265,8 +320,7 @@ class IncidentManager:
                 if ev:
                     events.append(ev)
 
-        for alert in result.sensor_alerts:
-            await self._record_device_alert(alert, now)
+        await self._record_device_alerts(result.sensor_alerts, now, full_sweep)
 
         self._expire_pending(now)
         return events
@@ -291,6 +345,68 @@ class IncidentManager:
             if j > best_j:
                 best, best_j = inc, j
         return best if best_j >= MATCH_JACCARD else None
+
+    def _find_cancelled(self, hyp: FaultHypothesis) -> Cancelled | None:
+        """Has an operator already ruled on this darkness?
+
+        Same test as `_find_match` - signature, then overlap of the pole sets -
+        so a region whose boundary sharpens after the cancellation is still
+        recognised as the region that was cancelled.
+        """
+        cand = set(hyp.affected_poles)
+        best, best_j = None, 0.0
+        for c in self.cancelled.values():
+            if c.signature == hyp.signature:
+                return c
+            if c.feeder_id != hyp.feeder_id:
+                continue
+            if hyp.kind != KIND_FEEDER and c.dt_id != hyp.dt_id:
+                continue
+            inter = len(c.affected & cand)
+            if not inter:
+                continue
+            j = inter / len(c.affected | cand)
+            if j > best_j:
+                best, best_j = c, j
+        return best if best_j >= MATCH_JACCARD else None
+
+    async def _note_cancelled(self, c: Cancelled, hyp: FaultHypothesis,
+                              now: float) -> dict | None:
+        """Filter a hypothesis the operator has already cancelled.
+
+        Written to the suppression log once, not once per pass: the operator
+        should be able to see in the Filtered tab *why* a dark region is not
+        raising a ticket, without the log turning into a heartbeat.
+        """
+        self.pending.pop(hyp.signature, None)
+        c.suppressed_count += 1
+        c.affected |= set(hyp.affected_poles)
+        self.metrics["suppressed_after_cancel"] += 1
+        if c.logged:
+            return None
+        c.logged = True
+        self.metrics["suppressed"] += 1
+        await self._record_suppression(hyp, None, "cancelled_by_operator", now, detail={
+            "explanation": (
+                f"An operator cancelled {c.incident_id} for this same dark region. "
+                f"No new ticket will be raised for it until the poles report supply back."),
+            "cancelled_incident_id": c.incident_id,
+        })
+        return {"type": "suppressed", "reason": "cancelled_by_operator",
+                "target": hyp.dt_id or hyp.feeder_id, "incident_id": c.incident_id}
+
+    def _expire_cancelled(self, now: float) -> None:
+        """Forget a cancellation once its region is lit again.
+
+        The judgement was about one stretch of darkness. When the poles report
+        supply back the darkness is over, and the next fault there - which may be
+        a real one - has to be free to raise a ticket.
+        """
+        for cid, c in list(self.cancelled.items()):
+            still_dark = any(self.state.effective_status(p, now) == DARK for p in c.affected)
+            if not still_dark:
+                del self.cancelled[cid]
+                log.info("cancellation of %s expired: its poles are reporting supply again", cid)
 
     def _debounce_for(self, hyp: FaultHypothesis) -> float:
         n = len(hyp.affected_poles)
@@ -575,6 +691,30 @@ class IncidentManager:
 
     # -- operator actions ----------------------------------------------------
 
+    def _remember_cancelled(self, row: Incident, inc: LiveIncident | None, now: float) -> None:
+        """Record the cancelled region so the next pass does not re-raise it.
+
+        Works from the row as well as the live object, so a ticket cancelled
+        after a restart - when it exists in the database but not in `self.open` -
+        still sticks.
+        """
+        affected = set(inc.affected) if inc else set(row.affected_poles or [])
+        if not affected:
+            return
+        if inc is not None:
+            signature = inc.hypothesis.signature
+        elif row.kind == KIND_FEEDER:
+            signature = f"feeder:{row.feeder_id}"
+        elif row.kind == KIND_DT:
+            signature = f"dt:{row.dt_id}"
+        else:
+            signature = f"span:{row.dt_id}:{row.span_to}"
+        self.cancelled[row.id] = Cancelled(
+            incident_id=row.id, signature=signature,
+            dt_id=row.dt_id, feeder_id=row.feeder_id,
+            affected=affected, at=now)
+        self.metrics["cancelled_regions"] += 1
+
     async def transition(self, incident_id: str, to_status: str, actor: str,
                          crew_id: str | None = None, note: str | None = None,
                          now: float | None = None) -> dict:
@@ -615,7 +755,10 @@ class IncidentManager:
                     inc.restoration_disputed = row.restoration_disputed
             elif to_status == STATUS_CANCELLED:
                 row.closed_at = _dt(now)
-                message = f"Cancelled by {actor}" + (f": {note}" if note else ".")
+                message = (f"Cancelled by {actor}" + (f": {note}" if note else ".")
+                           + " No new ticket will be raised for this dark region until"
+                             " its poles report supply back.")
+                self._remember_cancelled(row, inc, now)
 
             row.status = to_status
             if note and to_status != STATUS_CANCELLED:
@@ -665,13 +808,13 @@ class IncidentManager:
     # -- side records --------------------------------------------------------
 
     async def _record_suppression(self, hyp: FaultHypothesis, window, reason: str,
-                                  now: float) -> None:
+                                  now: float, detail: dict | None = None) -> None:
         async with self.session_factory() as session:
             session.add(SuppressedEvent(
                 at=_dt(now), reason=reason,
                 scope=hyp.kind, target_id=hyp.dt_id or hyp.feeder_id,
                 pole_count=len(hyp.affected_poles),
-                detail={
+                detail=detail or {
                     "scheduled_outage_id": getattr(window, "id", None),
                     "reason_text": getattr(window, "reason", ""),
                     "explanation": (
@@ -682,18 +825,44 @@ class IncidentManager:
                 }))
             await session.commit()
 
-    async def _record_device_alert(self, alert, now: float) -> None:
+    async def _record_device_alerts(self, alerts: list, now: float,
+                                    full_sweep: bool) -> None:
+        """Upsert this pass's device alerts in one transaction.
+
+        A full sweep also *clears* alerts that are no longer being reported: a
+        revived modem that has started heartbeating again, or a lamp circuit
+        that was repaired. Without that, the operator's maintenance list only
+        ever grows, which is the same as not having one.
+        """
+        seen = {a.pole_id for a in alerts}
+        if not alerts and not full_sweep:
+            return
         async with self.session_factory() as session:
-            row = await session.get(DeviceAlert, alert.pole_id)
-            if row is None:
-                session.add(DeviceAlert(
-                    pole_id=alert.pole_id, device_id=alert.device_id, kind=alert.kind,
-                    first_seen=_dt(now), last_seen=_dt(now), detail=alert.detail))
-                self.metrics["device_alerts"] += 1
-            else:
+            # One query, not one per alert: a full sweep of a subdivision with a
+            # normal number of dead modems carries a few hundred of these, and
+            # it runs every fifth detection pass.
+            existing = {
+                r.pole_id: r for r in (await session.execute(
+                    select(DeviceAlert).where(
+                        DeviceAlert.pole_id.in_(seen) | DeviceAlert.resolved.is_(False))
+                )).scalars().all()
+            }
+            for alert in alerts:
+                row = existing.get(alert.pole_id)
+                if row is None:
+                    session.add(DeviceAlert(
+                        pole_id=alert.pole_id, device_id=alert.device_id, kind=alert.kind,
+                        first_seen=_dt(now), last_seen=_dt(now), detail=alert.detail))
+                    self.metrics["device_alerts"] += 1
+                    continue
+                row.kind = alert.kind
                 row.last_seen = _dt(now)
                 row.detail = alert.detail
                 row.resolved = False
+            if full_sweep:
+                for pole_id, row in existing.items():
+                    if pole_id not in seen and not row.resolved:
+                        row.resolved = True
             await session.commit()
 
     def _expire_pending(self, now: float) -> None:
