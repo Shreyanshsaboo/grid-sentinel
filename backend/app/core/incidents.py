@@ -122,6 +122,9 @@ class LiveIncident:
     detected_at: float
     affected: set[str]
     monitored: set[str]
+    # The monitored poles that actually reported darkness. These are the poles
+    # that owe us a restoration message; see `_restored_fraction`.
+    gasped: set[str] = field(default_factory=set)
     restored_since: float | None = None
     restoration_first_seen: float | None = None
     restored_fraction: float = 0.0
@@ -356,6 +359,7 @@ class IncidentManager:
         inc = LiveIncident(
             id=inc_id, hypothesis=hyp, status=STATUS_DETECTED, detected_at=now,
             affected=set(hyp.affected_poles), monitored=monitored,
+            gasped={p for p in hyp.confirmed_dark if p in monitored},
             scheduled_outage_id=overran.id if overran else None,
         )
         self.open[inc_id] = inc
@@ -401,6 +405,9 @@ class IncidentManager:
         inc.affected = set(hyp.affected_poles)
         inc.monitored = {p for p in inc.affected
                          if self.state.states.get(p) and self.state.states[p].has_device}
+        # Gasps accumulate: a pole that reported darkness once still owes us a
+        # restoration message even if a later pass no longer lists it.
+        inc.gasped |= {p for p in hyp.confirmed_dark if p in inc.monitored}
         if old == new:
             return False
         async with self.session_factory() as session:
@@ -422,17 +429,50 @@ class IncidentManager:
     # -- restoration ---------------------------------------------------------
 
     def _restored_fraction(self, inc: LiveIncident) -> float:
-        """Share of the monitored dark poles that have reported energized since
-        the incident was detected. Not 'are currently live' - *reported* live,
-        after the fact, on their own radio."""
+        """Share of the poles that reported darkness which have since reported
+        supply back - on their own radio, after the incident was detected.
+
+        Note *which* poles are in the denominator, because the obvious choice is
+        wrong. The affected set contains two kinds of pole: the ones that sent a
+        dying gasp, and the ones we inferred were dark because they hang below a
+        pole that gasped. Only the first kind owes us a restoration message. A
+        pole that never gasped has nothing to send when supply returns - its
+        device was already quiet, so the next thing we hear from it is its
+        ordinary heartbeat, up to 15 minutes later.
+
+        Judging restoration over the whole affected set therefore lets poles that
+        never produced any evidence of darkness veto the restoration of poles
+        that did, and holds tickets open for a full heartbeat interval after the
+        wire is fixed. This is the same asymmetry the localizer is built on:
+        a gasp is proof of dark, a heartbeat is proof of light, and silence is
+        not evidence of anything.
+
+        Poles outside that set that *do* report in are counted as well - they are
+        positive evidence, and adding them to both sides of the ratio means they
+        can only help, never block.
+        """
         if not inc.monitored:
             return 0.0
-        ok = 0
-        for p in inc.monitored:
-            st = self.state.states.get(p)
-            if st and st.status == LIVE and st.last_msg_at >= inc.detected_at:
-                ok += 1
-        return ok / len(inc.monitored)
+        # Watch the union, not just the current affected set. As evidence
+        # arrives the hypothesis is refined and the affected set moves, so a pole
+        # that gasped at 02:14 may no longer be listed under the ticket at 02:16.
+        # It still owes us a restoration message, and if it sends one that must
+        # count - otherwise it sits in the denominator with no way of ever
+        # reaching the numerator, and the ticket can never verify.
+        watched = inc.monitored | inc.gasped
+        reporters = {
+            p for p in watched
+            if (st := self.state.states.get(p))
+            and st.status == LIVE and st.last_msg_at >= inc.detected_at
+        }
+        # `gasped` is empty for a ticket carried across a restart (the gasp list
+        # is not persisted), in which case we fall back to the whole monitored
+        # set and verification waits for heartbeats, as it used to.
+        owed = inc.gasped or inc.monitored
+        denominator = owed | reporters
+        if not denominator:
+            return 0.0
+        return len(reporters) / len(denominator)
 
     async def _check_restoration(self, inc: LiveIncident, now: float) -> dict | None:
         frac = self._restored_fraction(inc)

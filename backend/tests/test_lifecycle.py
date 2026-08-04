@@ -300,3 +300,93 @@ async def test_an_open_ticket_survives_a_restart_and_can_still_verify(session_fa
     assert row.status == STATUS_CLOSED
     assert row.restored_fraction >= 0.85
 
+
+@pytest.mark.asyncio
+async def test_poles_that_never_gasped_cannot_block_restoration(session_factory):
+    """Restoration is judged on the poles that reported darkness.
+
+    Only ~70% of poles manage a dying gasp; the rest are inferred dark because
+    they hang below one that did. Those inferred poles have nothing to send when
+    supply returns - their device was already quiet, so the next thing we hear is
+    an ordinary heartbeat up to 15 minutes later. If they counted in the
+    denominator they would veto the restoration of the poles that *did* report,
+    and every ticket would stay open for a heartbeat interval after the wire was
+    fixed. Measured against a live instance, this was holding tickets open at a
+    restored fraction of 0.72.
+    """
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    # P-005 and P-006 gasp. P-007 and P-008 are below them: dark, but silent.
+    gasp(state, ["P-005", "P-006"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc_id = next(iter(mgr.open))
+    inc = mgr.open[inc_id]
+    assert inc.affected >= {"P-005", "P-006", "P-007", "P-008"}
+    assert inc.gasped == {"P-005", "P-006"}
+
+    # The crew fixes it. The two poles that reported darkness report supply
+    # back; the two that never spoke still say nothing.
+    restore(state, ["P-005", "P-006"], now + 100)
+    assert mgr._restored_fraction(inc) == 1.0
+
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 101), now=now + 101)
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 102), now=now + 102)
+    async with session_factory() as s:
+        row = await s.get(Incident, inc_id)
+    assert row.status == STATUS_CLOSED
+
+
+@pytest.mark.asyncio
+async def test_a_pole_that_reported_darkness_still_blocks_restoration(session_factory):
+    """The other half of the rule: loosening the denominator must not make
+    verification easy. A pole that gasped owes us a message, and until it sends
+    one the ticket does not verify."""
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-005", "P-006"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc = next(iter(mgr.open.values()))
+
+    restore(state, ["P-005"], now + 100)          # P-006 is still dark
+    assert mgr._restored_fraction(inc) == 0.5
+
+    await mgr.apply(Localizer(g, state).run(["D-0001"], now=now + 101), now=now + 101)
+    async with session_factory() as s:
+        row = await s.get(Incident, inc.id)
+    assert row.status == STATUS_DETECTED, "half a restoration is not a restoration"
+
+
+@pytest.mark.asyncio
+async def test_restoration_counts_gasped_poles_the_hypothesis_later_dropped(session_factory):
+    """A pole that gasped still counts when it reports back, even if the refined
+    hypothesis no longer lists it.
+
+    Evidence keeps arriving after a ticket is raised, and the affected set moves
+    with it. A pole that reported darkness at detection can fall out of the
+    affected set two passes later. It still owes us a restoration message - and
+    when it sends one that has to count, or it sits in the denominator with no
+    route to the numerator and the ticket can never verify. This was a live
+    failure: 56 of 57 poles reporting supply back, and the ticket stuck at
+    `detected` indefinitely.
+    """
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    gasp(state, ["P-004", "P-005", "P-006", "P-007", "P-008"], now)
+    mgr = await raise_one(session_factory, g, state, now)
+    inc = next(iter(mgr.open.values()))
+    assert "P-004" in inc.gasped
+
+    # Simulate the affected set being refined away from P-004 (the boundary
+    # sharpened one span down) while P-004 keeps its gasp on the record.
+    inc.affected = {"P-005", "P-006", "P-007", "P-008"}
+    inc.monitored = set(inc.affected)
+    assert "P-004" not in inc.monitored and "P-004" in inc.gasped
+
+    restore(state, ["P-004", "P-005", "P-006", "P-007", "P-008"], now + 100)
+    assert mgr._restored_fraction(inc) == 1.0, (
+        "a gasped pole that reported supply back must count even after the "
+        "hypothesis moved on"
+    )
