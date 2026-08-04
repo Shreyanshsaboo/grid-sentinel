@@ -70,6 +70,21 @@ class ActiveFault:
     dark_poles: set[str]
     label: str = ""
     scheduled_outage_id: str | None = None
+    # Ground truth, kept on the fault so the console can grade the system's
+    # answer against what was actually broken without re-deriving it.
+    dt_id: str | None = None
+    upstream_pole: str | None = None
+    downstream_pole: str | None = None
+    # Gasps this fault produced, counted per fault rather than globally. The
+    # global counters cannot answer "how much evidence did *this* break emit",
+    # which is the number that explains a low-confidence localization.
+    gasps_sent: int = 0
+    gasps_lost: int = 0
+    repaired_at: float | None = None
+
+    @property
+    def gasp_summary(self) -> dict:
+        return {"sent": self.gasps_sent, "lost": self.gasps_lost}
 
 
 class Simulator:
@@ -114,8 +129,11 @@ class Simulator:
 
         self._outbox: list[tuple[float, int, dict]] = []
         self._counter = itertools.count()
-        self._last_gasp_stats = (0, 0)
         self.faults: dict[str, ActiveFault] = {}
+        # Repaired faults, newest first. Kept so the console can still show how
+        # the ticket for a fault ended after the fault itself is gone - the
+        # verify-and-close half of the lifecycle is the half worth watching.
+        self.history: list[ActiveFault] = []
         self._fault_seq = itertools.count(1)
         self.stats = {"emitted": 0, "gasps_sent": 0, "gasps_lost": 0, "duplicates": 0}
 
@@ -153,13 +171,17 @@ class Simulator:
     def inject_span_fault(self, pole_id: str, now: float | None = None) -> ActiveFault:
         now = now or time.time()
         dark = self.true_downstream(pole_id)
+        parent = self.true_parent(pole_id)
         f = ActiveFault(
             fault_id=f"SIM-{next(self._fault_seq):04d}",
             kind="span",
             target=pole_id,
             started_at=now,
             dark_poles=dark,
-            label=f"span {self.true_parent(pole_id)} -> {pole_id}",
+            label=f"span {parent} -> {pole_id}",
+            dt_id=getattr(self.poles.get(pole_id), "dt_id", None),
+            upstream_pole=parent,
+            downstream_pole=pole_id,
         )
         self._apply_darkness(f, now)
         return f
@@ -170,7 +192,7 @@ class Simulator:
         f = ActiveFault(
             fault_id=f"SIM-{next(self._fault_seq):04d}",
             kind="dt", target=dt_id, started_at=now, dark_poles=dark,
-            label=f"transformer {dt_id} / its HT fuse",
+            label=f"transformer {dt_id} / its HT fuse", dt_id=dt_id,
         )
         self._apply_darkness(f, now)
         return f
@@ -203,6 +225,7 @@ class Simulator:
             fault_id=f"SIM-{next(self._fault_seq):04d}",
             kind="scheduled", target=target_id, started_at=now, dark_poles=dark,
             label=f"planned shutdown of {target_id}", scheduled_outage_id=outage_id,
+            dt_id=target_id if scope == "dt" else None,
         )
         self._apply_darkness(f, now)
         return f
@@ -216,12 +239,16 @@ class Simulator:
             fault_id=f"SIM-{next(self._fault_seq):04d}",
             kind="lamp", target=pole_id, started_at=now, dark_poles={pole_id},
             label=f"lamp circuit at {pole_id}",
+            dt_id=getattr(self.poles.get(pole_id), "dt_id", None),
+            downstream_pole=pole_id,
         )
         dev = self.devices.get(pole_id)
         if dev:
             dev.lamp_fault = True
             dev.energized = False
             self._emit(self._msg(dev, "power_lost", False, now), now + self.rng.uniform(0.2, 2.0))
+            f.gasps_sent = 1
+            self.stats["gasps_sent"] += 1
         self.faults[f.fault_id] = f
         return f
 
@@ -244,26 +271,28 @@ class Simulator:
 
     def _apply_darkness(self, f: ActiveFault, now: float) -> None:
         self.faults[f.fault_id] = f
-        before = (self.stats["gasps_sent"], self.stats["gasps_lost"])
         for pid in f.dark_poles:
             dev = self.devices.get(pid)
             if dev is None:
                 continue                      # no device fitted: silent by nature
+            was_dark = not dev.energized
             dev.energized = False
+            if was_dark:
+                continue                      # already dark from another fault
             if not dev.online:
                 continue                      # already dead: cannot report
             if dev.fw.startswith("1.2"):
-                self.stats["gasps_lost"] += 1  # firmware never sends power_lost
+                f.gasps_lost += 1              # firmware never sends power_lost
                 continue
             if dev.battery_mv < GASP_MIN_MV or self.rng.random() > GASP_SUCCESS:
-                self.stats["gasps_lost"] += 1
+                f.gasps_lost += 1
                 continue
-            self.stats["gasps_sent"] += 1
+            f.gasps_sent += 1
             # The gasp leaves within a second or two of the supply dropping.
             self._emit(self._msg(dev, "power_lost", False, now),
                        now + self.rng.uniform(0.2, 2.5))
-        self._last_gasp_stats = (self.stats["gasps_sent"] - before[0],
-                                 self.stats["gasps_lost"] - before[1])
+        self.stats["gasps_sent"] += f.gasps_sent
+        self.stats["gasps_lost"] += f.gasps_lost
 
     # -- repairing -----------------------------------------------------------
 
@@ -272,6 +301,8 @@ class Simulator:
         f = self.faults.pop(fault_id, None)
         if f is None:
             return None
+        f.repaired_at = now
+        self.history = [f, *self.history][:20]
         if f.kind == "lamp":
             dev = self.devices.get(f.target)
             if dev:
@@ -360,30 +391,50 @@ class Simulator:
         self._outbox.clear()
         return out
 
-    @property
-    def last_fault_gasps(self) -> dict:
-        """Gasps the last injected fault produced, versus how many were lost.
+    @staticmethod
+    def gasps_for(faults: list[ActiveFault]) -> dict:
+        """Gasps one injection produced, versus how many were lost.
 
-        `tick()` only returns messages that are already due, and a gasp is
-        scheduled 0.2-2.5 s out, so counting what `tick()` returned at injection
-        time under-reports this badly. These are the real numbers.
+        Reported over the whole injection, so a storm of three breaks reports
+        all three. `tick()` only returns messages that are already due and a
+        gasp is scheduled 0.2-2.5 s out, so counting what `tick()` returned at
+        injection time under-reports this badly. These are the real numbers.
         """
-        sent, lost = self._last_gasp_stats
-        return {"dying_gasps_sent": sent, "dying_gasps_lost": lost,
-                "note": "lost = firmware 1.2.x, dead modem, low capacitor, or the 30% "
-                        "of transmissions that simply fail"}
+        return {
+            "dying_gasps_sent": sum(f.gasps_sent for f in faults),
+            "dying_gasps_lost": sum(f.gasps_lost for f in faults),
+            "note": "lost = firmware 1.2.x, dead modem, low capacitor, or the 30% "
+                    "of transmissions that simply fail",
+        }
+
+    def fault_basics(self, f: ActiveFault, now: float | None = None) -> dict:
+        """Ground truth for one fault, in the shape the console renders."""
+        now = now or time.time()
+        return {
+            "fault_id": f.fault_id,
+            "kind": f.kind,
+            "target": f.target,
+            "label": f.label,
+            "dt_id": f.dt_id,
+            "upstream_pole": f.upstream_pole,
+            "downstream_pole": f.downstream_pole,
+            "scheduled_outage_id": f.scheduled_outage_id,
+            "started_at": f.started_at,
+            "age_s": round(now - f.started_at, 1),
+            "repaired_at": f.repaired_at,
+            "repaired_s_ago": round(now - f.repaired_at, 1) if f.repaired_at else None,
+            "dark_poles": len(f.dark_poles),
+            "gasps": f.gasp_summary,
+        }
 
     def state_summary(self) -> dict:
+        now = time.time()
         return {
             "devices": len(self.devices),
             "devices_online": sum(1 for d in self.devices.values() if d.online),
+            "devices_offline": sum(1 for d in self.devices.values() if not d.online),
             "poles_dark": sum(1 for d in self.devices.values() if not d.energized),
-            "active_faults": [
-                {"fault_id": f.fault_id, "kind": f.kind, "target": f.target,
-                 "label": f.label, "started_at": f.started_at,
-                 "dark_poles": len(f.dark_poles),
-                 "scheduled_outage_id": f.scheduled_outage_id}
-                for f in self.faults.values()
-            ],
+            "queued_messages": len(self._outbox),
+            "active_faults": [self.fault_basics(f, now) for f in self.faults.values()],
             **self.stats,
         }

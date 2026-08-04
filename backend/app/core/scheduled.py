@@ -28,6 +28,7 @@ matters:
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -189,6 +190,26 @@ class ScheduledOutageService:
         if w and not w.confirmed_by_telemetry:
             w.confirmed_by_telemetry = True
             await self.upsert(session_factory, w)
+
+    async def end_now(self, session_factory, window_id: str, at: float | None = None) -> bool:
+        """The planned work finished early: close the window at `at`.
+
+        The feed publishes an intended end time, and real shutdowns do not
+        respect it in either direction - they overrun (which is why there is a
+        grace period) and they finish early. A window left open after supply is
+        back keeps suppressing real faults on that transformer for the rest of
+        its published duration, so a genuine snapped wire an hour later is
+        silently swallowed.
+        """
+        w = self.windows.get(window_id)
+        if w is None:
+            return False
+        at = at or time.time()
+        if w.end <= at:
+            return False
+        w.end = at
+        await self.upsert(session_factory, w)
+        return True
 
 
 def default_windows(now: float, feeder_id: str, dt_id: str) -> list[Window]:
