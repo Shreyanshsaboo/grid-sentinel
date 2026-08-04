@@ -41,6 +41,13 @@ log = logging.getLogger(__name__)
 EARLY_START_GRACE_S = 300.0
 # A planned shutdown must darken this much of its scope to explain what we see.
 SCOPE_MATCH_FRACTION = 0.70
+# How long after the scope was last seen properly dark we keep treating what is
+# left of it as the same planned event. Supply does not come back to a whole
+# transformer at once: devices boot and report over ~30 s, so for a while the
+# shrinking remnant is below SCOPE_MATCH_FRACTION and would otherwise look like
+# a fresh fault. Measured against a live instance, an 80-pole planned shutdown
+# left an 8-pole remnant that was ticketed the moment restoration began.
+SCOPE_TAIL_S = 180.0
 
 
 @dataclass
@@ -53,6 +60,9 @@ class Window:
     reason: str
     cancelled: bool = False
     confirmed_by_telemetry: bool = False
+    # Last moment we observed this window's scope actually dark. Used to ride
+    # out the uneven tail as supply comes back; see `match`.
+    last_scope_match_at: float = 0.0
 
     def covers(self, at: float, overrun_grace_s: float) -> bool:
         return (not self.cancelled
@@ -157,6 +167,16 @@ class ScheduledOutageService:
             observed = dark_in_dt if dark_in_dt is not None else dark_poles
         observed = max(observed, dark_poles)
         matches_scope = expected > 0 and observed >= SCOPE_MATCH_FRACTION * expected
+        if matches_scope:
+            best.last_scope_match_at = at
+        elif (best.confirmed_by_telemetry
+              and at - best.last_scope_match_at <= SCOPE_TAIL_S):
+            # The scope was properly dark moments ago and is coming back
+            # unevenly. What is left is the tail of the planned work, not a new
+            # fault - and this only applies to a window telemetry has actually
+            # confirmed, so a shutdown that was cancelled and never happened
+            # still suppresses nothing.
+            matches_scope = True
         if not matches_scope:
             # Right time, wrong shape. Somebody's wire is down.
             return (best, "partial")

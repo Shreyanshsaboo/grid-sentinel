@@ -453,3 +453,49 @@ async def test_a_real_fault_is_still_ticketed_when_the_scope_stays_lit(session_f
 
     _, verdict = mgr._suppression_check(res.hypotheses[0], now)
     assert verdict == "partial", "a real fault during a window must still be ticketed"
+
+
+@pytest.mark.asyncio
+async def test_the_tail_of_a_planned_shutdown_is_not_a_new_fault(session_factory):
+    """Supply does not come back to a whole transformer at once.
+
+    Devices boot and report over ~30 s, so for a while the remnant of a planned
+    shutdown is a small dark region inside a window - below the scope fraction,
+    and indistinguishable in shape from a snapped span. Measured against a live
+    instance, an 80-pole planned shutdown left an 8-pole remnant that was
+    ticketed the moment restoration began, which is the same cry-wolf failure as
+    the fragment case arriving from the other end of the event.
+    """
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    sched = ScheduledOutageService()
+    sched.windows["SO-1"] = Window(id="SO-1", scope="dt", target_id="D-0001",
+                                   start=now - 300, end=now + 3600,
+                                   reason="Load shedding - scheduled rotation")
+    gasp(state, [f"P-{i:03d}" for i in range(1, 9)], now)
+    mgr = IncidentManager(g, state, session_factory, sched, settings_for_tests())
+
+    # The whole transformer is dark: this is the planned work, and observing it
+    # is what confirms the window.
+    res = Localizer(g, state).run(["D-0001"], now=now)
+    _, verdict = mgr._suppression_check(res.hypotheses[0], now)
+    assert verdict == "matched"
+    sched.windows["SO-1"].confirmed_by_telemetry = True
+
+    # Now supply returns to most of the line, leaving a remnant still dark.
+    restore(state, ["P-001", "P-002", "P-003", "P-004", "P-005", "P-006"], now + 60)
+    res = Localizer(g, state).run(["D-0001"], now=now + 61)
+    if res.hypotheses:
+        _, verdict = mgr._suppression_check(res.hypotheses[0], now + 61)
+        assert verdict == "matched", (
+            "the shrinking remnant of a planned shutdown must not become a ticket "
+            f"(got {verdict!r})"
+        )
+
+    # But once the tail window has passed, a dark region there is a real fault
+    # again - the planned work is over and nobody has come back.
+    res = Localizer(g, state).run(["D-0001"], now=now + 61)
+    if res.hypotheses:
+        _, verdict = mgr._suppression_check(res.hypotheses[0], now + 1200)
+        assert verdict == "partial", "after the tail, an unexplained dark region is a fault"

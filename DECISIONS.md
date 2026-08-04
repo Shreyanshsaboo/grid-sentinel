@@ -6,6 +6,33 @@ ones to argue with.
 
 ---
 
+## 24. Scheduled-outage scope is scored over the whole scope, not per hypothesis
+
+**Chose:** compare the published shutdown's scope against how much of that
+scope is dark *right now*.
+
+**Rejected:** comparing it against the size of the individual hypothesis, which
+is what I shipped first.
+
+**Why.** Decision 12 says suppression must match the *scope* of the planned
+work, and it does — but I applied the test one hypothesis at a time. A
+transformer-wide shutdown does not reliably produce a single clean dark subtree:
+poles gasp at slightly different moments, and a few sit behind a mis-inferred
+parent, so the localizer correctly reports one large cluster plus a couple of
+small fragments. The large cluster matched the scope and was suppressed; a
+five-pole fragment *of the same planned shutdown* failed the scope test, was
+labelled "right time, wrong shape", and became a ticket.
+
+So the system cried wolf during exactly the event the mechanism exists to stay
+quiet through. Found by `scripts/demo.py`, which is the reason that script
+scores PASS/FAIL rather than printing output for a human to skim: a published
+52-pole shutdown produced one suppression record and one five-pole false ticket,
+and the run failed.
+
+The half that had to survive the fix is the one decision 12 is about — a real
+fault during a published window still darkens only its own stretch of line, so
+the scope stays mostly lit and it is still ticketed. Both directions have tests.
+
 ## 23. Restoration is judged on the poles that reported darkness, not on every affected pole
 
 **Chose:** the denominator of the restored fraction is the poles that actually
