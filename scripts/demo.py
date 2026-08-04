@@ -122,8 +122,9 @@ class Demo:
         truth = inj["broke"]
         self.say(f"broke {truth['upstream_pole']} -> {truth['downstream_pole']} "
                  f"on {truth['dt_id']} ({inj['truly_dark_poles']} poles truly dark, "
-                 f"{inj.get('gasps_sent', '?')} dying gasps arrived, "
-                 f"{inj.get('gasps_lost', '?')} never made it)")
+                 f"{inj.get('dying_gasps_sent', '?')} dying gasps arrived, "
+                 f"{inj.get('dying_gasps_lost', '?')} never made it - "
+                 f"that loss is the problem, not a bug)")
 
         inc = self.wait_for_incident(truth["dt_id"], t0)
         if inc is None:
@@ -168,7 +169,38 @@ class Demo:
         print("\n[2/6] Three simultaneous faults -> three tickets")
         self.quiesce()
         before = {i["id"] for i in self.open_incidents()}
-        inj = self.post("/api/v1/sim/fault/storm", json={"faults": 3}).json()
+
+        # Three *different* transformers, chosen explicitly rather than through
+        # /sim/fault/storm. Storm picks its targets at random and can land two
+        # breaks on one transformer within 55 m of each other, which the system
+        # deliberately merges into one ticket (DECISIONS.md #15). That merge is
+        # correct behaviour, so letting it happen here would fail the demo for
+        # doing the right thing. The claim under test is that faults on separate
+        # lines stay separate.
+        # Skip any transformer covered by a planned shutdown that is live right
+        # now - the seeded feed has one. A fault inside a published window is
+        # only ticketed if the dark region does *not* match the scope of the
+        # planned work, so whether it produces a ticket depends on how much of
+        # that transformer went dark. That is scenario 4's subject, and letting
+        # it decide the outcome here would make this scenario measure the wrong
+        # thing.
+        busy = set()
+        for w in self.get("/api/v1/scheduled-outages/state")["windows"]:
+            if w.get("active_now"):
+                busy.add(w["target_id"])
+        pool = [t for t in self.get("/api/v1/network/transformers")["transformers"]
+                if t["pole_count"] >= 20
+                and t["dt_id"] not in busy and t["feeder_id"] not in busy][:3]
+        injected = []
+        for t in pool:
+            r = self.post("/api/v1/sim/fault/span",
+                          json={"dt_id": t["dt_id"], "min_downstream": 4})
+            if r.status_code != 200:
+                continue
+            body = r.json()
+            injected.append({"dt_id": t["dt_id"], "fault_id": body["fault_id"],
+                             **body["broke"], "truly_dark_poles": body["truly_dark_poles"]})
+        inj = {"injected": injected}
         for f in inj["injected"]:
             self.say(f"broke {f['upstream_pole']} -> {f['downstream_pole']} on "
                      f"{f['dt_id']} ({f['truly_dark_poles']} poles dark)")
@@ -188,14 +220,21 @@ class Demo:
         got_dts = {i["dt_id"] for i in new}
 
         for i in new:
-            self.say(f"ticket {i['id']} on {i['dt_id']}: {i['span_from']} -> "
-                     f"{i['span_to']}, {i['affected_pole_count']} poles")
+            # A cluster covering a whole transformer is reported as a transformer
+            # fault and has no span - span-level precision there would be false
+            # precision, so it prints as the transformer rather than "None -> None".
+            where = (f"{i['span_from']} -> {i['span_to']}" if i["span_to"]
+                     else f"{i['kind']} fault at {i['dt_id']}")
+            self.say(f"ticket {i['id']} on {i['dt_id']}: {where}, "
+                     f"{i['affected_pole_count']} poles")
         ok = len(new) == len(inj["injected"]) and got_dts >= want_dts
         self.score("three simultaneous faults -> three separate tickets", ok,
                    f"{len(inj['injected'])} faults injected on {len(want_dts)} transformers, "
                    f"{len(new)} tickets raised on {len(got_dts)}. "
                    f"(One ticket for all three would mean the grouping is too greedy; "
                    f"thirty would mean it is not grouping at all.)")
+        for f in inj["injected"]:
+            self.post(f"/api/v1/sim/repair/{f['fault_id']}")
         return ok
 
     def scenario_dead_modem(self) -> bool:
@@ -242,7 +281,7 @@ class Demo:
         self.say(f"the department published {inj['scheduled_outage_id']}: "
                  f"{inj['scope']} {inj['target_id']} down for 60 minutes "
                  f"({inj['truly_dark_poles']} poles go dark, "
-                 f"{inj['dying_gasps_sent']} gasps arrive)")
+                 f"{inj.get('dying_gasps_sent', '?')} gasps arrive)")
 
         time.sleep(50)
         new = [i for i in self.open_incidents()
@@ -268,7 +307,13 @@ class Demo:
         print("\n[5/6] Repair -> ticket verifies itself from telemetry")
         self.quiesce()
         t0 = time.time()
-        inj = self.post("/api/v1/sim/fault/span", json={"min_downstream": 6}).json()
+        # A large span deliberately, so the debounce takes the 12 s fast path.
+        # With a small one, losing a few dying gasps can leave a single confirmed
+        # dark pole with monitored poles below it - which is held for a full 15
+        # minutes on purpose, because that wait is what distinguishes a snapped
+        # span from a failed lamp circuit. Correct behaviour, wrong scenario to
+        # demonstrate restoration with.
+        inj = self.post("/api/v1/sim/fault/span", json={"min_downstream": 25}).json()
         inc = self.wait_for_incident(inj["broke"]["dt_id"], t0)
         if inc is None:
             return self.score("repair -> auto-verified without anyone clicking", False,
@@ -305,7 +350,7 @@ class Demo:
         print("\n[6/6] Crew marks it fixed while the poles are dark -> pushed back")
         self.quiesce()
         t0 = time.time()
-        inj = self.post("/api/v1/sim/fault/span", json={"min_downstream": 6}).json()
+        inj = self.post("/api/v1/sim/fault/span", json={"min_downstream": 25}).json()
         inc = self.wait_for_incident(inj["broke"]["dt_id"], t0)
         if inc is None:
             return self.score("resolved while dark -> disputed and not closed", False,

@@ -151,7 +151,7 @@ async def storm(body: StormIn, request: Request) -> dict:
                     "upstream_pole": sim.true_parent(target), "downstream_pole": target,
                     "truly_dark_poles": len(f.dark_poles)})
     sent = _deliver(engine, sim.tick(now))
-    return {"injected": out, "dying_gasps_sent": sent,
+    return {"injected": out, **sim.last_fault_gasps, "messages_delivered_now": sent,
             "expect": (f"{len(out)} separate incidents. On one transformer, two breaks "
                        f"within 55 m of each other are deliberately merged - see "
                        f"ARCHITECTURE.md.")}
@@ -205,7 +205,8 @@ async def lamp_fault(body: PoleIn, request: Request) -> dict:
     below = len([c for c in g.descendants(pole_id, include_self=False)
                  if g.poles[c].device_id])
     return {"fault_id": fault.fault_id, "pole_id": pole_id,
-            "monitored_poles_below": below, "dying_gasps_sent": sent,
+            "monitored_poles_below": below, **sim.last_fault_gasps,
+            "messages_delivered_now": sent,
             "expect": ("A device alert, not an outage. The poles below it stayed silent "
                        "instead of reporting their own loss of supply, which makes a line "
                        "fault here far less likely than a failed lamp circuit."
@@ -242,7 +243,8 @@ async def scheduled_outage(body: ScheduledIn, request: Request) -> dict:
     return {
         "fault_id": fault.fault_id, "scheduled_outage_id": outage_id if body.publish else None,
         "scope": body.scope, "target_id": target,
-        "truly_dark_poles": len(fault.dark_poles), "dying_gasps_sent": sent,
+        "truly_dark_poles": len(fault.dark_poles), **sim.last_fault_gasps,
+        "messages_delivered_now": sent,
         "expect": ("Suppressed - it appears under /api/v1/suppressions with the reason, "
                    "not as a ticket." if body.publish else
                    "Ticketed. Nothing was published for this window, so as far as the "
