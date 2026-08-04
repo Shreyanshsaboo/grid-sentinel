@@ -100,7 +100,6 @@ def run(data_dir: Path, trials: int, seed: int) -> dict:
 
         b = buckets[bucket_name]
         b["trials"] += 1
-        spans = [h for h in res.hypotheses if h.kind == KIND_SPAN]
         b["incidents"].append(len(res.hypotheses))
         if not res.hypotheses:
             b["missed"] += 1

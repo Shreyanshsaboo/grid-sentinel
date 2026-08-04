@@ -27,8 +27,8 @@ import heapq
 import itertools
 import random
 import time
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 HEARTBEAT_S = 900.0
 HEARTBEAT_JITTER_S = 45.0
@@ -39,7 +39,7 @@ RESTORE_CONFIRM_DELAY = (3.0, 20.0)
 
 
 def iso(ts: float) -> str:
-    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.fromtimestamp(ts, tz=UTC).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
@@ -114,6 +114,7 @@ class Simulator:
 
         self._outbox: list[tuple[float, int, dict]] = []
         self._counter = itertools.count()
+        self._last_gasp_stats = (0, 0)
         self.faults: dict[str, ActiveFault] = {}
         self._fault_seq = itertools.count(1)
         self.stats = {"emitted": 0, "gasps_sent": 0, "gasps_lost": 0, "duplicates": 0}
@@ -243,6 +244,7 @@ class Simulator:
 
     def _apply_darkness(self, f: ActiveFault, now: float) -> None:
         self.faults[f.fault_id] = f
+        before = (self.stats["gasps_sent"], self.stats["gasps_lost"])
         for pid in f.dark_poles:
             dev = self.devices.get(pid)
             if dev is None:
@@ -260,6 +262,8 @@ class Simulator:
             # The gasp leaves within a second or two of the supply dropping.
             self._emit(self._msg(dev, "power_lost", False, now),
                        now + self.rng.uniform(0.2, 2.5))
+        self._last_gasp_stats = (self.stats["gasps_sent"] - before[0],
+                                 self.stats["gasps_lost"] - before[1])
 
     # -- repairing -----------------------------------------------------------
 
@@ -355,6 +359,19 @@ class Simulator:
         out = [item[2] for item in sorted(self._outbox)]
         self._outbox.clear()
         return out
+
+    @property
+    def last_fault_gasps(self) -> dict:
+        """Gasps the last injected fault produced, versus how many were lost.
+
+        `tick()` only returns messages that are already due, and a gasp is
+        scheduled 0.2-2.5 s out, so counting what `tick()` returned at injection
+        time under-reports this badly. These are the real numbers.
+        """
+        sent, lost = self._last_gasp_stats
+        return {"dying_gasps_sent": sent, "dying_gasps_lost": lost,
+                "note": "lost = firmware 1.2.x, dead modem, low capacitor, or the 30% "
+                        "of transmissions that simply fail"}
 
     def state_summary(self) -> dict:
         return {
