@@ -125,6 +125,25 @@ minutes**, most of it deliberate waiting: detection is debounced 12–40 s and
 restoration is held for 30 s after the poles report back. `--quick` skips the two
 restoration scenarios. The exit code is 0 only if every scenario passed.
 
+The last run against a clean `docker compose up` passed **6/6**. It ends like
+this:
+
+```
+========================================================================
+  PASS  one span fault -> exactly one ticket, located, with a PIN
+  PASS  three simultaneous faults -> three separate tickets
+  PASS  dead modem with power on -> no fault ticket
+  PASS  published scheduled outage -> no fault ticket
+  PASS  repair -> auto-verified without anyone clicking
+  PASS  resolved while dark -> disputed, and close is refused
+========================================================================
+  6/6 scenarios passed
+```
+
+If a scenario fails, the line under it says what was observed rather than just
+that it failed — the two suppression bugs in DECISIONS.md #24 were both found
+this way.
+
 **5. API documentation:** <http://localhost:8000/docs>.
 
 ---

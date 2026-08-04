@@ -128,9 +128,10 @@ messages from the previous trial were still in flight and were erasing the next
 fault — so reset became synchronous. Two bugs, both in the measurement apparatus,
 both flattering-then-damning.
 
-### Bonus: two bugs the AI did not write, that the harness found anyway
+### Bonus: four bugs the AI did not write, that the harnesses found anyway
 
-Worth recording because they are the ones a reviewer would have hit:
+These are the ones a reviewer would have hit, and none of them was visible by
+reading the code — each needed something to actually run the system and check.
 
 - **Open tickets did not survive a restart.** `load_open()` reloaded the database
   rows but never rebuilt the in-memory tickets, so after a restart a ticket could
@@ -142,9 +143,23 @@ Worth recording because they are the ones a reviewer would have hit:
   to send when supply returns, so they held the restored fraction at 0.72 and
   kept tickets open for a full heartbeat interval after the wire was fixed. The
   fix is the same asymmetry the localizer already rests on: only the poles that
-  reported darkness owe us a restoration message.
+  reported darkness owe us a restoration message. My *first* fix for this was
+  itself wrong — it put gasping poles in the denominator without also watching
+  them for restoration, so poles the refined hypothesis had dropped could never
+  reach the numerator. The live instance caught that too.
+- **A fragment of a planned shutdown was ticketed as a real fault.** Scope
+  coverage was scored per hypothesis. A transformer-wide shutdown does not
+  produce one clean dark subtree, so a five-pole fragment of the planned work
+  failed the scope test and became a ticket — crying wolf during exactly the
+  event the mechanism exists to stay quiet through.
+- **So was the tail of one.** Supply comes back over ~30 s, so as a shutdown
+  ends the shrinking remnant drops below the scope fraction and looks like a
+  fresh fault.
 
-Both now have named regression tests.
+All four have named regression tests. The last two were found by
+`scripts/demo.py` — which is the reason that script prints PASS/FAIL and exits
+non-zero rather than printing output for a human to skim. I would have read
+"1 ticket, 3 suppressions" as success.
 
 ## Roughly how much is AI-generated
 
@@ -210,8 +225,13 @@ low-confidence incident instead of being suppressed.
 
 The AI was fastest at the parts where I already knew what right looked like, and
 most dangerous at the parts where I did not — because there it produces something
-that runs, reads well, and is quietly wrong in the flattering direction. Four of
-the six real bugs in this repo made a number look better. None of them made the
-system crash. The defence is not more careful reading. It is having a measurement
-that would notice, and being suspicious of a good number rather than only a bad
-one.
+that runs, reads well, and is quietly wrong in the flattering direction. Every
+bug in this repo that mattered either made a number look better or made a
+failure look like success. None of them made the system crash, and none was
+visible by reading the code.
+
+The defence is not more careful reading. It is having something that runs the
+system and disagrees with you: an eval harness that scores against ground truth,
+a performance harness that attributes results honestly, and an acceptance script
+that exits non-zero. Be suspicious of a good number, not only a bad one — and
+write the check so that "looks fine" is not an available answer.
