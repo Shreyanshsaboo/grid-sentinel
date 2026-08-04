@@ -28,3 +28,8 @@ data/*.db
 .vscode/
 *.swp
 .venv/
+static/
+frontend/dist/
+
+# Build artifacts
+frontend/tsconfig.tsbuildinfo

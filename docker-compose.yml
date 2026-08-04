@@ -1,0 +1,46 @@
+# git clone <repo> && cd <repo> && docker compose up
+#
+# Brings up Postgres and the application, seeds a 5,641-pole synthetic network,
+# and serves the operator console at http://localhost:8000.
+# No migration step, no manual seeding, no second service to start.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: grid
+      POSTGRES_PASSWORD: grid
+      POSTGRES_DB: grid
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # The app waits for this. Without it the first boot races the database's
+      # own initdb and dies on connection refused.
+      test: ["CMD-SHELL", "pg_isready -U grid -d grid"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      # Override with HOST_PORT=8080 if something already owns 8000 on your
+      # machine (see DEPLOYMENT.md troubleshooting).
+      - "${HOST_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://grid:grid@db:5432/grid
+      LOG_LEVEL: INFO
+      # Optional. Without it the crew brief is rendered from a deterministic
+      # template and the console says so. Everything else is unaffected.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
