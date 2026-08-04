@@ -235,8 +235,50 @@ class Localizer:
                 res.evaluated_dts += 1
                 self._run_dt(dt_id, now, res)
         self._escalate_feeders(res)
+        if dt_ids is None:
+            # Only on the full sweep: this walks every pole, and nothing about
+            # it is urgent - a modem that has been quiet for half an hour can
+            # wait another twelve seconds.
+            self._sweep_silent_devices(now, res)
         res.micros = (time.perf_counter() - t0) * 1e6
         return res
+
+    def _sweep_silent_devices(self, now: float, res: LocalizationResult) -> None:
+        """Devices that stopped talking while their line is, as far as we know, fine.
+
+        This is never an outage - silence is not evidence of darkness, and that
+        asymmetry is most of our false-positive protection. But it is not
+        nothing either. A pole whose modem is dead is a pole we are blind to,
+        and the next fault underneath it gets localized with one less piece of
+        evidence and a wider search corridor. It belongs on a maintenance list,
+        and this is that list.
+
+        A pole that is reporting DARK is excluded: it is talking to us, and its
+        darkness is the outage path's business, not the fleet-health path's.
+        """
+        threshold = self.state.silence_threshold_s
+        for pole_id, st in self.state.states.items():
+            if not st.has_device or st.status == DARK or not st.last_msg_at:
+                continue
+            quiet_s = now - st.last_msg_at
+            if quiet_s <= threshold:
+                continue
+            res.sensor_alerts.append(SensorAlert(
+                pole_id=pole_id,
+                device_id=st.device_id,
+                kind="silent_device",
+                detail={
+                    "reason": (f"no message for {quiet_s / 60:.0f} minutes "
+                               f"({quiet_s / 60 / 15:.0f} missed heartbeats). Nothing "
+                               f"downstream reported loss of supply, so the line is "
+                               f"probably fine and the modem is not."),
+                    "dt_id": self.g.poles[pole_id].dt_id if pole_id in self.g.poles else None,
+                    "quiet_s": round(quiet_s),
+                    "battery_mv": st.battery_mv,
+                    "rssi": st.rssi,
+                    "fw": st.fw,
+                },
+            ))
 
     # -- evidence primitives -------------------------------------------------
 

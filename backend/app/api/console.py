@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 
 from app.ai.brief import build_context
 from app.core.incidents import ALLOWED_TRANSITIONS, OPEN_STATUSES
@@ -283,12 +283,27 @@ async def dt_detail(dt_id: str, request: Request) -> dict:
 # --- noise and audit surfaces -------------------------------------------------
 
 @router.get(API + "/device-alerts", summary="Devices we believe are broken (never outages)")
-async def device_alerts(request: Request, limit: int = 100) -> dict:
+async def device_alerts(request: Request, limit: int = 60) -> dict:
+    """Two different problems share this table, and the console separates them.
+
+    `impossible_dark` is a device contradicting itself - it reports darkness
+    while the poles below it report light. That is one pole's lamp circuit, and
+    it is the false positive we most want to avoid raising.
+
+    `silent_device` is a modem that has simply stopped talking. Never an outage,
+    but it is a blind spot, and there are usually a few hundred of them across a
+    subdivision. `counts` carries the true total so the console can say how many
+    there are without shipping a list of every one.
+    """
     engine = request.app.state.engine
     async with engine.session_factory() as session:
         rows = (await session.execute(
             select(DeviceAlert).where(DeviceAlert.resolved.is_(False))
-            .order_by(desc(DeviceAlert.last_seen)).limit(limit))).scalars().all()
+            .order_by(DeviceAlert.kind, desc(DeviceAlert.last_seen)).limit(limit)
+        )).scalars().all()
+        counts = dict((await session.execute(
+            select(DeviceAlert.kind, func.count())
+            .where(DeviceAlert.resolved.is_(False)).group_by(DeviceAlert.kind))).all())
     g = engine.graph
     return {"alerts": [{
         "pole_id": r.pole_id, "device_id": r.device_id, "kind": r.kind,
@@ -296,7 +311,7 @@ async def device_alerts(request: Request, limit: int = 100) -> dict:
         "detail": r.detail,
         "lat": g.poles[r.pole_id].lat if r.pole_id in g.poles else None,
         "lon": g.poles[r.pole_id].lon if r.pole_id in g.poles else None,
-    } for r in rows]}
+    } for r in rows], "counts": counts, "returned": len(rows)}
 
 
 @router.get(API + "/suppressions", summary="Dark regions we deliberately did not ticket")

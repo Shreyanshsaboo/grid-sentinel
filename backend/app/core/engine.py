@@ -132,10 +132,13 @@ class Engine:
             except Exception:
                 log.exception("detection pass failed")
 
-    async def detection_pass(self, now: float | None = None) -> list[dict]:
+    async def detection_pass(self, now: float | None = None,
+                             force_full: bool = False) -> list[dict]:
         now = now or time.time()
         t0 = time.perf_counter()
         self._pass += 1
+        if force_full:
+            self._pass = FULL_SWEEP_EVERY * ((self._pass // FULL_SWEEP_EVERY) + 1)
         dirty = self.state.take_dirty()
         # Open tickets and debouncing candidates must be re-evaluated even if no
         # pole under them moved, because restoration and debounce are both about
@@ -154,7 +157,7 @@ class Engine:
             return []
 
         result = self.localizer.run(targets, now=now)
-        events = await self.incidents.apply(result, now=now)
+        events = await self.incidents.apply(result, now=now, full_sweep=targets is None)
 
         elapsed = (time.perf_counter() - t0) * 1000
         self.metrics["passes"] += 1
