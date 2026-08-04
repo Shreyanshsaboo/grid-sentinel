@@ -51,9 +51,9 @@ class Settings(BaseSettings):
 
     # --- AI feature ---
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-haiku-4-5-20251001"
+    anthropic_model: str = "claude-opus-5"
     ai_timeout_s: float = 12.0
-    ai_max_output_tokens: int = 700
+    ai_max_output_tokens: int = 2500
 
     # --- simulator ---
     simulator_enabled: bool = True
