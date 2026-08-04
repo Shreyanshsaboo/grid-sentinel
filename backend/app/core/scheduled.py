@@ -117,7 +117,9 @@ class ScheduledOutageService:
                       key=lambda w: w.start)
 
     def match(self, *, feeder_id: str, dt_id: str | None, dark_poles: int,
-              scope_pole_count: int, dt_pole_count: int, at: float) -> tuple[Window | None, str]:
+              scope_pole_count: int, dt_pole_count: int, at: float,
+              dark_in_dt: int | None = None,
+              dark_in_feeder: int | None = None) -> tuple[Window | None, str]:
         """Find a planned window that actually explains this dark region.
 
         Returns (window, verdict) where verdict is one of:
@@ -142,8 +144,19 @@ class ScheduledOutageService:
         if best is None:
             return (None, "none")
 
-        expected = scope_pole_count if best.scope == "feeder" else dt_pole_count
-        matches_scope = expected > 0 and dark_poles >= SCOPE_MATCH_FRACTION * expected
+        # Score how much of the SCOPE is dark, not how big this one hypothesis
+        # is. One planned shutdown can surface as several clusters; judging each
+        # separately would suppress the big one and ticket the fragments. The
+        # caller passes the scope-wide dark counts; the hypothesis size is the
+        # fallback for callers that cannot compute them (the tests do this).
+        if best.scope == "feeder":
+            expected = scope_pole_count
+            observed = dark_in_feeder if dark_in_feeder is not None else dark_poles
+        else:
+            expected = dt_pole_count
+            observed = dark_in_dt if dark_in_dt is not None else dark_poles
+        observed = max(observed, dark_poles)
+        matches_scope = expected > 0 and observed >= SCOPE_MATCH_FRACTION * expected
         if not matches_scope:
             # Right time, wrong shape. Somebody's wire is down.
             return (best, "partial")

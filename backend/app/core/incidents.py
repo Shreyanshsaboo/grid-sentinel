@@ -53,7 +53,7 @@ from app.core.localize import (
     LocalizationResult,
 )
 from app.core.scheduled import ScheduledOutageService
-from app.core.state import LIVE, StateStore
+from app.core.state import DARK, LIVE, StateStore
 from app.core.topology import NetworkGraph
 from app.models import DeviceAlert, Incident, IncidentEvent, SuppressedEvent, TopologyObservation
 
@@ -333,13 +333,41 @@ class IncidentManager:
         return {"type": "incident_raised", "incident_id": inc.id}
 
     def _suppression_check(self, hyp: FaultHypothesis, now: float):
+        """Does a published shutdown explain this dark region?
+
+        The size we compare against the scope is how much of the **whole scope**
+        is dark right now, not how big this one hypothesis is. That distinction
+        is the difference between working and not: a transformer-wide shutdown
+        does not always produce one clean dark subtree. Poles gasp at slightly
+        different moments and a few sit behind a mis-inferred parent, so the
+        localizer legitimately reports the outage as one large cluster plus a
+        couple of small fragments. Scored per hypothesis, the large cluster
+        matches the scope and is suppressed while a 5-pole fragment of the same
+        planned shutdown looks like "the wrong shape" and gets ticketed - which
+        is exactly the cry-wolf failure the whole mechanism exists to prevent.
+        Measured: a published 52-pole DT shutdown produced one suppression and
+        one 5-pole false ticket.
+
+        Counting the scope keeps the property that matters. A genuine fault
+        during a window still darkens only its own stretch of line, so the scope
+        stays mostly lit and the verdict is still `partial`.
+        """
         dt_pole_count = len(self.g.dt_poles.get(hyp.dt_id, [])) if hyp.dt_id else 0
         scope_pole_count = sum(len(self.g.dt_poles.get(d, []))
                                for d in self.g.feeder_dts.get(hyp.feeder_id, []))
         return self.scheduled.match(
             feeder_id=hyp.feeder_id, dt_id=hyp.dt_id,
             dark_poles=len(hyp.affected_poles),
+            dark_in_dt=self._dark_under_dt(hyp.dt_id, now),
+            dark_in_feeder=sum(self._dark_under_dt(d, now)
+                               for d in self.g.feeder_dts.get(hyp.feeder_id, [])),
             scope_pole_count=scope_pole_count, dt_pole_count=dt_pole_count, at=now)
+
+    def _dark_under_dt(self, dt_id: str | None, now: float) -> int:
+        if not dt_id:
+            return 0
+        return sum(1 for p in self.g.dt_poles.get(dt_id, [])
+                   if self.state.effective_status(p, now) == DARK)
 
     # -- raising and updating ------------------------------------------------
 

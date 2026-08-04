@@ -390,3 +390,66 @@ async def test_restoration_counts_gasped_poles_the_hypothesis_later_dropped(sess
         "a gasped pole that reported supply back must count even after the "
         "hypothesis moved on"
     )
+
+
+@pytest.mark.asyncio
+async def test_a_fragment_of_a_planned_shutdown_is_not_ticketed(session_factory):
+    """A planned shutdown that surfaces as several clusters is still planned.
+
+    A transformer-wide shutdown does not always produce one clean dark subtree:
+    poles gasp at slightly different moments and a few sit behind a mis-inferred
+    parent, so the localizer legitimately reports one large cluster plus small
+    fragments. Scored per hypothesis, the large cluster matches the scope and is
+    suppressed while a 5-pole fragment looks like "the wrong shape" and gets a
+    ticket - the cry-wolf failure the mechanism exists to prevent. Measured
+    against a live instance: a published 52-pole shutdown produced one
+    suppression and one 5-pole false ticket.
+    """
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    sched = ScheduledOutageService()
+    sched.windows["SO-1"] = Window(id="SO-1", scope="dt", target_id="D-0001",
+                                   start=now - 300, end=now + 3600,
+                                   reason="Load shedding - scheduled rotation")
+    # The whole transformer is dark, but only these poles have reported it, and
+    # the tail of the line is what the localizer will cluster separately.
+    gasp(state, [f"P-{i:03d}" for i in range(1, 9)], now)
+    mgr = IncidentManager(g, state, session_factory, sched, settings_for_tests())
+
+    # Hand the manager a hypothesis covering only a fragment of the dark region.
+    res = Localizer(g, state).run(["D-0001"], now=now)
+    assert res.hypotheses
+    hyp = res.hypotheses[0]
+    hyp.affected_poles = ["P-006", "P-007", "P-008"]      # 3 of the 8 dark poles
+    hyp.confirmed_dark = list(hyp.affected_poles)
+
+    window, verdict = mgr._suppression_check(hyp, now)
+    assert window is not None and window.id == "SO-1"
+    assert verdict == "matched", (
+        "a fragment of a transformer-wide planned shutdown must be suppressed, "
+        f"not ticketed as a real fault (got {verdict!r})"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_real_fault_is_still_ticketed_when_the_scope_stays_lit(session_factory):
+    """The other half: counting scope-wide darkness must not swallow real faults.
+
+    Only the faulted stretch is dark, so the transformer is mostly lit and the
+    verdict has to stay `partial`.
+    """
+    g = straight_line(8)
+    now = time.time()
+    state = fresh_state(g, now)
+    sched = ScheduledOutageService()
+    sched.windows["SO-1"] = Window(id="SO-1", scope="dt", target_id="D-0001",
+                                   start=now - 300, end=now + 3600,
+                                   reason="Load shedding - scheduled rotation")
+    gasp(state, ["P-007", "P-008"], now)          # 2 of 8 poles: a snapped span
+    mgr = IncidentManager(g, state, session_factory, sched, settings_for_tests())
+    res = Localizer(g, state).run(["D-0001"], now=now)
+    assert res.hypotheses
+
+    _, verdict = mgr._suppression_check(res.hypotheses[0], now)
+    assert verdict == "partial", "a real fault during a window must still be ticketed"
