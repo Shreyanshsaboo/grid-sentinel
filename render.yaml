@@ -1,0 +1,47 @@
+# Render blueprint. New -> Blueprint -> point it at this repo and deploy.
+#
+# The free web service has 512 MB of RAM and the app holds the whole network in
+# memory (~350 MB with 5,641 poles), so this fits but not with much room. See
+# the OOM note in DEPLOYMENT.md if you enlarge the synthetic network.
+#
+# The deploy needs no secrets. ANTHROPIC_API_KEY is deliberately optional and
+# left unset here: without it the crew brief renders from a deterministic
+# template and the console says so, which is exactly what a reviewer with no key
+# of their own should see.
+
+services:
+  - type: web
+    name: grid-sentinel
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore          # closest to the fictional Karnataka subdivision
+    branch: main
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      # Render provisions the database below and injects its connection string.
+      # The app rewrites `postgres://` to the asyncpg driver on startup, which is
+      # what makes a host-supplied URL work unedited.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: grid-sentinel-db
+          property: connectionString
+      - key: LOG_LEVEL
+        value: INFO
+      # Free instances sleep. On wake the network is rebuilt from the committed
+      # CSVs in ~0.2 s, so the cold start is the platform's, not ours.
+      - key: SIMULATOR_ENABLED
+        value: "true"
+      # Optional: set this in the Render dashboard to switch the crew brief from
+      # the deterministic template to Claude. Nothing else changes.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+databases:
+  - name: grid-sentinel-db
+    databaseName: grid
+    user: grid
+    plan: free
+    region: singapore

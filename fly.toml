@@ -1,0 +1,64 @@
+# Fly.io. One machine, one container, SQLite on a persistent volume.
+#
+#   fly launch --no-deploy        # accept the Dockerfile it detects
+#   fly volumes create griddata --size 1 --region blr
+#   fly deploy
+#
+# There is no Postgres here on purpose: the whole app is one process, and a
+# single-subdivision deployment on SQLite behaves identically (the schema uses
+# portable types only - JSON not JSONB, no arrays, no server-side defaults).
+#
+# MEMORY: 512 MB, not the 256 MB default. The app holds the entire network in
+# memory (~350 MB at 5,641 poles) and the smaller machine is OOM-killed during
+# topology inference at boot. This is in DEPLOYMENT.md's troubleshooting section
+# because it cost me a confusing deploy.
+
+app = "grid-sentinel"
+primary_region = "blr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  # Four slashes = absolute path. Three would resolve relative to the image's
+  # WORKDIR (/app/backend), which the non-root user cannot write to.
+  DATABASE_URL = "sqlite+aiosqlite:////app/data/grid.db"
+  LOG_LEVEL = "INFO"
+  SIMULATOR_ENABLED = "true"
+  # ANTHROPIC_API_KEY is not set here. Without it the crew brief renders from
+  # the deterministic template, which is what the public demo should show.
+  # To enable Claude:  fly secrets set ANTHROPIC_API_KEY=sk-ant-...
+
+[[mounts]]
+  source = "griddata"
+  destination = "/app/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  # Scale to zero between reviews; the network rebuilds from the committed CSVs
+  # in ~0.2 s, so the cold start is Fly's machine boot and not our startup.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "requests"
+    # Pole liveness lives in this process's memory, so there is exactly one
+    # machine and one worker. Queue rather than scale out - the sharding story
+    # is in ARCHITECTURE.md and it is not "add machines".
+    hard_limit = 250
+    soft_limit = 200
+
+[[http_service.checks]]
+  grace_period = "20s"
+  interval = "15s"
+  method = "GET"
+  timeout = "5s"
+  path = "/api/v1/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  cpus = 1
