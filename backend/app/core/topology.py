@@ -171,6 +171,7 @@ class NetworkGraph:
 
         self.depth: dict[str, int] = {}
         self.subtree_size: dict[str, int] = {}
+        self.dt_grids: dict[str, SpatialGrid] = {}
         self._grid: SpatialGrid | None = None
         self.observations = Observations()
         self.built_at: float = 0.0
@@ -236,6 +237,7 @@ class NetworkGraph:
                 n_inferred += 1
 
         self._compute_depths()
+        self._build_dt_grids()
         self.built_at = time.time()
         elapsed = time.perf_counter() - t0
         log.info("topology built: %d surveyed DTs, %d inferred, %d poles, %.2fs",
@@ -435,6 +437,17 @@ class NetworkGraph:
 
         self.dt_roots[dt_id] = [p for p in pole_ids if self.parent.get(p) is None]
         return round(sum(confs) / len(confs), 3) if confs else 0.2
+
+    def _build_dt_grids(self) -> None:
+        """Per-DT spatial index, used to cluster a dark region without trusting
+        the tree. Cheap to build (one pass over the poles) and it is what keeps
+        one snapped wire from becoming five tickets when the inferred tree
+        attaches a few of the dark poles to the wrong branch."""
+        self.dt_grids = {
+            dt_id: SpatialGrid({pid: (self.poles[pid].lat, self.poles[pid].lon) for pid in pids},
+                               cell_m=90.0)
+            for dt_id, pids in self.dt_poles.items()
+        }
 
     def _compute_depths(self) -> None:
         self.depth, self.subtree_size = {}, {}
