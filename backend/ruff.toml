@@ -1,0 +1,14 @@
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+ignore = [
+  "E501",    # line length is checked by `line-length`, not per-token
+  "B008",    # FastAPI's Depends()/Query() defaults are the documented idiom
+  "RUF012",  # mutable class attrs are fine on plain dataclass-style config
+  "SIM105",  # contextlib.suppress is not clearer for a two-line except
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S101"]
