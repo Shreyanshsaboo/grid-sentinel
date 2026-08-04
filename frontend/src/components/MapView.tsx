@@ -13,6 +13,10 @@
  *    labelled in metres. The visual difference between "we know the span" and
  *    "search this stretch" is the single most important thing this map has to
  *    communicate, so it is carried by shape, not by colour alone.
+ *
+ * Leaflet paints to its own DOM with inline styles, so none of this can go
+ * through Tailwind: the colours are read out of the CSS palette on every theme
+ * change instead, and the basemap swaps to CARTO's light tiles in light mode.
  */
 import { useEffect, useMemo } from "react";
 import {
@@ -26,15 +30,34 @@ import {
 } from "react-leaflet";
 import L from "leaflet";
 import type { Incident, IncidentDetail, Transformer } from "../api";
+import { cssColor, useTheme } from "../theme";
 
-const SEVERITY: Record<string, string> = {
-  critical: "#ff4d4d",
-  high: "#ff8a3d",
-  medium: "#ffc247",
-  low: "#5eb0ff",
+type Palette = {
+  severity: Record<string, string>;
+  critical: string;
+  good: string;
+  medium: string;
+  noDevice: string;
+  halo: string;
 };
 
-function faultIcon(color: string, muted: boolean) {
+function readPalette(): Palette {
+  return {
+    severity: {
+      critical: cssColor("--c-critical"),
+      high: cssColor("--c-high"),
+      medium: cssColor("--c-medium"),
+      low: cssColor("--c-low"),
+    },
+    critical: cssColor("--c-critical"),
+    good: cssColor("--c-good"),
+    medium: cssColor("--c-medium"),
+    noDevice: cssColor("--c-muted"),
+    halo: cssColor("--c-pin-halo", 0.9),
+  };
+}
+
+function faultIcon(color: string, halo: string, muted: boolean) {
   return L.divIcon({
     className: "",
     iconSize: [22, 22],
@@ -42,10 +65,15 @@ function faultIcon(color: string, muted: boolean) {
     html: `<div class="fault-pin" style="width:22px;height:22px">
       ${muted ? "" : `<div class="ring" style="background:${color}"></div>`}
       <div style="position:absolute;inset:5px;border-radius:9999px;background:${color};
-                  box-shadow:0 0 0 2px rgba(10,14,20,.9)"></div>
+                  box-shadow:0 0 0 2px ${halo}"></div>
     </div>`,
   });
 }
+
+const TILES: Record<string, string> = {
+  dark: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+  light: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+};
 
 function Recenter({ target, zoom }: { target: [number, number] | null; zoom: number }) {
   const map = useMap();
@@ -63,21 +91,32 @@ type Props = {
 };
 
 export default function MapView({ incidents, selected, dtPoles, onSelect }: Props) {
+  const { theme } = useTheme();
   const center = useMemo<[number, number]>(() => [12.9352, 77.612], []);
+  // The palette variables have already been applied to <html> by the time a
+  // theme change re-renders us, so this reads the new values.
+  const palette = useMemo(() => readPalette(), [theme]);
   const open = incidents.filter((i) => !["closed", "cancelled"].includes(i.status));
   const inferred = selected && selected.topology_source !== "surveyed";
+  // A cancelled or closed ticket has no fault to walk to. Keeping its span,
+  // corridor and dark poles painted would tell an operator to dispatch against
+  // an outage that is over, so the geometry comes off the map with the ticket —
+  // the panel on the right still holds the record for anyone reading it back.
+  const live = !!selected && !["closed", "cancelled"].includes(selected.status);
 
   return (
     <MapContainer center={center} zoom={13} className="h-full w-full" zoomControl={true}>
       <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        key={theme}
+        url={TILES[theme]}
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
         maxZoom={19}
       />
       <Recenter target={selected ? selected.nav : null} zoom={16} />
 
       {/* Poles of the affected transformer — context for the dark region. */}
-      {selected &&
+      {live &&
+        selected &&
         dtPoles.map((p) => {
           const dark = selected.affected_poles.includes(p.pole_id);
           return (
@@ -86,7 +125,7 @@ export default function MapView({ incidents, selected, dtPoles, onSelect }: Prop
               center={[p.lat, p.lon]}
               radius={dark ? 3.4 : 2.2}
               pathOptions={{
-                color: dark ? "#ff4d4d" : p.has_device ? "#38d39f" : "#546174",
+                color: dark ? palette.critical : p.has_device ? palette.good : palette.noDevice,
                 weight: 1,
                 fillOpacity: dark ? 0.95 : 0.5,
               }}
@@ -102,11 +141,11 @@ export default function MapView({ incidents, selected, dtPoles, onSelect }: Prop
         })}
 
       {/* Search corridor: every span still consistent with the reports. */}
-      {selected && selected.search_corridor.length > 1 && (
+      {live && selected && selected.search_corridor.length > 1 && (
         <Polyline
           positions={selected.search_corridor}
           pathOptions={{
-            color: "#ffc247",
+            color: palette.medium,
             weight: 5,
             opacity: 0.55,
             dashArray: inferred ? "9 7" : undefined,
@@ -115,10 +154,10 @@ export default function MapView({ incidents, selected, dtPoles, onSelect }: Prop
       )}
 
       {/* The single most likely span, drawn solid and thick. */}
-      {selected?.candidate_spans?.[0] && (
+      {live && selected?.candidate_spans?.[0] && (
         <Polyline
           positions={[selected.candidate_spans[0].from, selected.candidate_spans[0].to]}
-          pathOptions={{ color: "#ff4d4d", weight: 7, opacity: 0.95 }}
+          pathOptions={{ color: palette.critical, weight: 7, opacity: 0.95 }}
         />
       )}
 
@@ -126,7 +165,11 @@ export default function MapView({ incidents, selected, dtPoles, onSelect }: Prop
         <Marker
           key={i.id}
           position={i.nav}
-          icon={faultIcon(SEVERITY[i.severity] ?? "#ff8a3d", i.id !== selected?.id && open.length > 6)}
+          icon={faultIcon(
+            palette.severity[i.severity] ?? palette.severity.high,
+            palette.halo,
+            i.id !== selected?.id && open.length > 6,
+          )}
           eventHandlers={{ click: () => onSelect(i.id) }}
           zIndexOffset={i.id === selected?.id ? 1000 : 0}
         >
@@ -157,7 +200,7 @@ export function TransformerLayerLegend({ transformers }: { transformers: Transfo
         <span className="inline-block h-2 w-2 rounded-full bg-good" /> monitored, live
       </div>
       <div className="flex items-center gap-2">
-        <span className="inline-block h-2 w-2 rounded-full bg-[#546174]" /> no device fitted
+        <span className="inline-block h-2 w-2 rounded-full bg-muted" /> no device fitted
       </div>
       <div className="mt-1 flex items-center gap-2">
         <span className="inline-block h-0.5 w-5 bg-critical" /> most likely span
@@ -165,7 +208,10 @@ export function TransformerLayerLegend({ transformers }: { transformers: Transfo
       <div className="flex items-center gap-2">
         <span
           className="inline-block h-0.5 w-5"
-          style={{ background: "repeating-linear-gradient(90deg,#ffc247 0 4px,transparent 4px 8px)" }}
+          style={{
+            background:
+              "repeating-linear-gradient(90deg,rgb(var(--c-medium)) 0 4px,transparent 4px 8px)",
+          }}
         />{" "}
         search corridor
       </div>

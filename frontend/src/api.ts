@@ -109,6 +109,66 @@ export type DeviceAlert = {
   lon: number | null;
 };
 
+/** One injected fault, graded against the ticket the system raised for it.
+ *  The simulator is the only thing that knows the real wiring; this is the
+ *  only place the two are ever compared. */
+export type SimFault = {
+  fault_id: string;
+  kind: "span" | "dt" | "feeder" | "lamp" | "scheduled";
+  label: string;
+  target: string;
+  dt_id: string | null;
+  upstream_pole: string | null;
+  downstream_pole: string | null;
+  scheduled_outage_id: string | null;
+  age_s: number;
+  repaired_at: number | null;
+  repaired_s_ago: number | null;
+  dark_poles: number;
+  gasps: { sent: number; lost: number };
+  expected: string;
+  stage: string;
+  stage_detail: string;
+  repair_with: string | null;
+  suppressed: { reason: string; explanation: string } | null;
+  outcome: { verdict: string; explanation: string; error_m?: number; walk_m?: number };
+  incident: {
+    id: string;
+    status: string;
+    kind: string;
+    span_from: string | null;
+    span_to: string | null;
+    dt_id: string | null;
+    confidence: number;
+    confidence_band: string;
+    topology_source: string;
+    corridor_length_m: number;
+    affected_pole_count: number;
+    monitored_dark_count: number;
+    households_affected: number;
+    detect_latency_s: number | null;
+    restored_fraction: number;
+    restoration_disputed: boolean;
+    pole_overlap: number;
+  } | null;
+};
+
+export type SimState = {
+  devices: number;
+  devices_online: number;
+  devices_offline: number;
+  poles_dark: number;
+  queued_messages: number;
+  active_faults: SimFault[];
+  repaired_faults: SimFault[];
+  debouncing: number;
+  open_incidents: number;
+  debounce_s: number;
+  restore_hold_s: number;
+  gasps_sent: number;
+  gasps_lost: number;
+};
+
 export type Suppression = {
   at: string;
   reason: string;
@@ -177,7 +237,10 @@ export const api = {
       poles: { pole_id: string; lat: number; lon: number; status: string; has_device: boolean }[];
       spans: { from: [number, number]; to: [number, number]; source: string }[];
     }>(`/api/v1/network/dt/${id}`),
-  deviceAlerts: () => get<{ alerts: DeviceAlert[] }>("/api/v1/device-alerts"),
+  deviceAlerts: () =>
+    get<{ alerts: DeviceAlert[]; counts: Record<string, number>; returned: number }>(
+      "/api/v1/device-alerts",
+    ),
   suppressions: () => get<{ suppressed: Suppression[] }>("/api/v1/suppressions"),
   health: () => get<Health>("/api/v1/health"),
   sim: {
@@ -191,9 +254,10 @@ export const api = {
     scheduled: (publish: boolean) =>
       post<any>("/api/v1/sim/scheduled-outage", { scope: "dt", publish }),
     repair: (fid: string) => post<any>(`/api/v1/sim/repair/${fid}`),
-    heartbeats: () => post<any>("/api/v1/sim/heartbeats?seconds=960"),
+    fastForward: (seconds: number) =>
+      post<any>(`/api/v1/sim/fast-forward?seconds=${seconds}`),
     reset: () => post<any>("/api/v1/sim/reset"),
-    state: () => get<any>("/api/v1/sim/state"),
+    state: () => get<SimState>("/api/v1/sim/state"),
   },
 };
 

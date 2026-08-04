@@ -7,8 +7,65 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* ---------------------------------------------------------------------------
+   Palette.
+
+   Two themes, one set of names. Dark is the default because this console lives
+   in a control room, but a substation office at midday is a different room and
+   an operator squinting at a dark screen through window glare is a real
+   complaint, so light is a first-class peer rather than an inverted afterthought.
+
+   Values are bare RGB channels so Tailwind can compose alpha onto them
+   (bg-critical/15). The accent hues are NOT shared between the themes: the
+   dark-mode accents are tuned to glow against near-black and go muddy on white,
+   so the light theme darkens each one until it clears ~4.5:1 against its own
+   background. Severity keeps its ordering in both — red, orange, amber, blue.
+   --------------------------------------------------------------------------- */
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
+
+  --c-ink-900: 10 14 20;
+  --c-ink-800: 17 23 33;
+  --c-ink-700: 24 32 45;
+  --c-ink-600: 33 43 59;
+  --c-ink-500: 46 58 77;
+  --c-edge: 42 53 71;
+  --c-dim: 125 139 163;
+  --c-text: 221 229 242;
+  --c-muted: 84 97 116;
+
+  --c-critical: 255 77 77;
+  --c-high: 255 138 61;
+  --c-medium: 255 194 71;
+  --c-low: 94 176 255;
+  --c-good: 56 211 159;
+
+  /* Ring around a map pin — a halo of the page colour, so pins stay legible
+     when they land on top of a line or another pin. */
+  --c-pin-halo: 10 14 20;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --c-ink-900: 240 243 248; /* page */
+  --c-ink-800: 255 255 255; /* panels */
+  --c-ink-700: 237 241 247; /* buttons, row hover */
+  --c-ink-600: 222 229 240; /* selected row */
+  --c-ink-500: 193 203 218; /* scrollbar thumb */
+  --c-edge: 210 217 228;
+  --c-dim: 90 102 120;
+  --c-text: 15 23 32;
+  --c-muted: 147 161 179;
+
+  --c-critical: 200 26 26;
+  --c-high: 194 65 12;
+  --c-medium: 150 102 0;
+  --c-low: 21 105 200;
+  --c-good: 11 122 83;
+
+  --c-pin-halo: 255 255 255;
 }
 
 html,
@@ -19,34 +76,59 @@ body,
 }
 
 body {
-  background: #0a0e14;
-  color: #dde5f2;
+  background: rgb(var(--c-ink-900));
+  color: rgb(var(--c-text));
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
 
-/* The map is the only element allowed to be bright. Dark tiles keep a 2 a.m.
-   control room readable without the operator's pupils fighting the screen. */
+/* The map basemap is swapped in MapView (dark_all / light_all tiles); these
+   only cover the chrome Leaflet draws itself. */
 .leaflet-container {
-  background: #0a0e14;
+  background: rgb(var(--c-ink-900));
   font-family: inherit;
 }
 
 .leaflet-control-attribution {
-  background: rgba(10, 14, 20, 0.8) !important;
-  color: #7d8ba3 !important;
+  background: rgb(var(--c-ink-900) / 0.8) !important;
+  color: rgb(var(--c-dim)) !important;
   font-size: 10px !important;
 }
 
 .leaflet-control-attribution a {
-  color: #7d8ba3 !important;
+  color: rgb(var(--c-dim)) !important;
 }
 
 .leaflet-bar a {
-  background: #18202d !important;
-  color: #dde5f2 !important;
-  border-color: #2a3547 !important;
+  background: rgb(var(--c-ink-700)) !important;
+  color: rgb(var(--c-text)) !important;
+  border-color: rgb(var(--c-edge)) !important;
+}
+
+.leaflet-bar a:hover {
+  background: rgb(var(--c-ink-600)) !important;
+}
+
+/* Leaflet's default tooltip is a white card with a black arrow, which is a
+   flashbulb over a dark basemap. Give it the panel colours in both themes. */
+.leaflet-tooltip {
+  background: rgb(var(--c-ink-800)) !important;
+  color: rgb(var(--c-text)) !important;
+  border: 1px solid rgb(var(--c-edge)) !important;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25) !important;
+}
+.leaflet-tooltip-top::before {
+  border-top-color: rgb(var(--c-edge)) !important;
+}
+.leaflet-tooltip-bottom::before {
+  border-bottom-color: rgb(var(--c-edge)) !important;
+}
+.leaflet-tooltip-left::before {
+  border-left-color: rgb(var(--c-edge)) !important;
+}
+.leaflet-tooltip-right::before {
+  border-right-color: rgb(var(--c-edge)) !important;
 }
 
 ::-webkit-scrollbar {
@@ -57,11 +139,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2e3a4d;
+  background: rgb(var(--c-ink-500));
   border-radius: 5px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3d4c63;
+  background: rgb(var(--c-ink-500) / 0.7);
 }
 
 @keyframes pulse-ring {

@@ -45,6 +45,24 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+/** Hides the whole right rail and hands the width back to the map. Shared with
+ *  the empty state so the control sits in the same place either way. */
+export function CollapseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label="Hide the detail panel"
+      title="Hide this panel — the map takes the width"
+      className="flex shrink-0 items-center gap-1 rounded border border-edge bg-ink-700 px-2 py-1 text-[11px] leading-none text-dim hover:bg-ink-600 hover:text-text"
+    >
+      hide
+      <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </button>
+  );
+}
+
 const NEXT_LABEL: Record<string, string> = {
   acknowledged: "Acknowledge",
   crew_assigned: "Assign crew",
@@ -55,9 +73,13 @@ const NEXT_LABEL: Record<string, string> = {
 export default function IncidentDetailPanel({
   incident,
   onAction,
+  onDismiss,
+  onCollapse,
 }: {
   incident: Detail;
   onAction: () => void;
+  onDismiss: () => void;
+  onCollapse: () => void;
 }) {
   const [brief, setBrief] = useState<Brief | null>(incident.ai_brief);
   const [briefLoading, setBriefLoading] = useState(false);
@@ -99,6 +121,7 @@ export default function IncidentDetailPanel({
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${incident.nav[0]},${incident.nav[1]}`;
   const inferred = incident.topology_source !== "surveyed";
   const restoredPct = Math.round(incident.restored_fraction * 100);
+  const done = ["cancelled", "closed"].includes(incident.status);
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">
@@ -110,6 +133,17 @@ export default function IncidentDetailPanel({
           <span>detected {fmt.ago(incident.detected_at)}</span>
           <span>·</span>
           <span>{fmt.dur(incident.detect_latency_s)} after first symptom</span>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              onClick={onDismiss}
+              aria-label="Clear this incident"
+              title="Deselect this incident — clears it from the map"
+              className="rounded border border-edge bg-ink-700 px-2 py-1 text-[11px] leading-none text-dim hover:bg-ink-600 hover:text-text"
+            >
+              ✕
+            </button>
+            <CollapseButton onClick={onCollapse} />
+          </div>
         </div>
 
         <h2 className="text-lg font-semibold leading-tight text-text">
@@ -119,6 +153,25 @@ export default function IncidentDetailPanel({
               ? `Transformer ${incident.dt_id} has lost supply`
               : `LT span between ${incident.span_from ?? "the transformer"} and ${incident.span_to}`}
         </h2>
+
+        {/* A finished ticket keeps its record, but nothing below is a dispatch
+            any more — say so once, and give the operator the one button that
+            takes it off their screen. */}
+        {done && (
+          <div className="mt-2 flex items-start justify-between gap-3 rounded-md border border-edge bg-ink-700/60 px-3 py-2">
+            <p className="text-[12px] leading-snug text-dim">
+              {incident.status === "cancelled"
+                ? "Cancelled — no crew should be dispatched. The span has been cleared from the map."
+                : "Closed — the poles have reported supply back. The span has been cleared from the map."}
+            </p>
+            <button
+              onClick={onDismiss}
+              className="shrink-0 rounded border border-edge bg-ink-700 px-2 py-1 text-[11px] text-dim hover:bg-ink-600 hover:text-text"
+            >
+              dismiss
+            </button>
+          </div>
+        )}
 
         <div className="mt-2 rounded-md border border-edge bg-ink-800 p-3">
           <div className="flex items-start justify-between gap-3">

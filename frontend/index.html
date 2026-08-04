@@ -5,6 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Grid Sentinel — KSPDB Subdivision 07</title>
     <meta name="description" content="Fault localization and outage ticketing for one KSPDB subdivision." />
+    <meta name="color-scheme" content="dark light" />
+    <!-- Resolve the theme before first paint. The bundle decides this too, but
+         it runs after the stylesheet has already painted, and a white flash on
+         the way into a dark control room is exactly the thing dark mode exists
+         to prevent. Kept in sync with src/theme.tsx. -->
+    <script>
+      (function () {
+        var t = "dark";
+        try {
+          var saved = localStorage.getItem("grid-sentinel:theme");
+          t =
+            saved === "light" || saved === "dark"
+              ? saved
+              : window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "light"
+                : "dark";
+        } catch (e) {
+          /* storage blocked — fall back to dark */
+        }
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
