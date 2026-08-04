@@ -27,10 +27,45 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+class UtcDateTime(TypeDecorator):
+    """A timestamp that is still UTC-aware after a round trip through SQLite.
+
+    Postgres hands back an aware datetime for `TIMESTAMP WITH TIME ZONE`.
+    SQLite has no such type: it stores the string and returns a *naive*
+    datetime, and `naive.timestamp()` then silently interprets it in the host's
+    local zone. Every elapsed-time number in the product is computed that way -
+    ticket age, detection latency, and the `last_msg_at >= detected_at` test
+    that decides whether a pole's restoration message counts.
+
+    Left alone, the same code is correct on Postgres and wrong by the host's
+    UTC offset on SQLite. In Bengaluru (UTC+5:30) a ticket reloaded after a
+    restart would carry a `detected_at` five and a half hours in the future, no
+    restoration message would ever be newer than it, and the ticket could never
+    verify itself. Coercing on load costs nothing and removes the whole class.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def __init__(self):
+        super().__init__(timezone=True)
+
+    def process_bind_param(self, value: datetime | None, dialect) -> datetime | None:
+        if value is None:
+            return None
+        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+
+    def process_result_value(self, value: datetime | None, dialect) -> datetime | None:
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.replace(tzinfo=UTC)
 
 
 class Base(DeclarativeBase):
@@ -52,8 +87,8 @@ class Telemetry(Base):
     pole_id: Mapped[str] = mapped_column(String(32), index=True)
     event: Mapped[str] = mapped_column(String(24))
     energized: Mapped[bool] = mapped_column(Boolean)
-    device_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    device_ts: Mapped[datetime] = mapped_column(UtcDateTime())
+    received_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utcnow, index=True)
     seq: Mapped[int] = mapped_column(Integer)
     battery_mv: Mapped[int | None] = mapped_column(Integer, nullable=True)
     rssi: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -104,16 +139,16 @@ class Incident(Base):
     households_affected: Mapped[int] = mapped_column(Integer, default=0)
 
     # Lifecycle timestamps.
-    first_symptom_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_symptom_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    detected_at: Mapped[datetime] = mapped_column(UtcDateTime(), index=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     acknowledged_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    crew_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    crew_assigned_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     crew_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     resolved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
 
     # Restoration, measured rather than claimed.
     restored_fraction: Mapped[float] = mapped_column(Float, default=0.0)
@@ -135,7 +170,7 @@ class IncidentEvent(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     incident_id: Mapped[str] = mapped_column(String(32), index=True)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utcnow)
     kind: Mapped[str] = mapped_column(String(32))
     message: Mapped[str] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(String(64), default="system")
@@ -152,7 +187,7 @@ class SuppressedEvent(Base):
     __tablename__ = "suppressed_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utcnow, index=True)
     reason: Mapped[str] = mapped_column(String(48), index=True)
     scope: Mapped[str] = mapped_column(String(16))
     target_id: Mapped[str] = mapped_column(String(32))
@@ -169,8 +204,8 @@ class DeviceAlert(Base):
     pole_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     kind: Mapped[str] = mapped_column(String(32))     # impossible_dark | silent | weak_signal
-    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    first_seen: Mapped[datetime] = mapped_column(UtcDateTime(), default=utcnow)
+    last_seen: Mapped[datetime] = mapped_column(UtcDateTime(), default=utcnow)
     detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -183,8 +218,8 @@ class ScheduledOutage(Base):
     id: Mapped[str] = mapped_column(String(48), primary_key=True)
     scope: Mapped[str] = mapped_column(String(12))    # feeder | dt
     target_id: Mapped[str] = mapped_column(String(24), index=True)
-    start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    start: Mapped[datetime] = mapped_column(UtcDateTime())
+    end: Mapped[datetime] = mapped_column(UtcDateTime())
     reason: Mapped[str] = mapped_column(Text)
     cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
     # True once we have seen the target actually go dark inside the window. The
@@ -200,7 +235,7 @@ class TopologyObservation(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     dt_id: Mapped[str] = mapped_column(String(24), index=True)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utcnow)
     incident_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     dark_poles: Mapped[list] = mapped_column(JSON, default=list)
     live_poles: Mapped[list] = mapped_column(JSON, default=list)
@@ -215,8 +250,8 @@ class PoleStateSnapshot(Base):
     status: Mapped[str] = mapped_column(String(16))
     energized: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     last_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    last_msg_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    dark_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_msg_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    dark_since: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     battery_mv: Mapped[int | None] = mapped_column(Integer, nullable=True)
     rssi: Mapped[int | None] = mapped_column(Integer, nullable=True)
     fw: Mapped[str | None] = mapped_column(String(16), nullable=True)
@@ -229,4 +264,4 @@ class Meta(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON, default=dict)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utcnow)
