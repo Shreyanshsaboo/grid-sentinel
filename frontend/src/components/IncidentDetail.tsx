@@ -1,12 +1,12 @@
 /** The detail panel: everything needed to dispatch, in reading order.
  *
  *   1. Where to go, in big type, with a copy button and a maps link. This is
- *      the whole product — a lineman is standing there waiting for it.
+ *      the whole product; a lineman is standing there waiting for it.
  *   2. Why we believe it. The confidence number is never shown alone; each
  *      factor that produced it is written out in a sentence, because an
  *      operator who cannot interrogate a score learns to ignore it.
  *   3. The lifecycle buttons, with `resolved` deliberately not closing anything.
- *   4. The crew brief (LLM or template — always labelled which).
+ *   4. The crew brief (LLM or template, always labelled which).
  *   5. The audit trail.
  */
 import { useEffect, useState } from "react";
@@ -33,7 +33,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         try {
           await navigator.clipboard.writeText(text);
         } catch {
-          /* clipboard blocked (insecure origin) — the value is on screen anyway */
+          /* clipboard blocked (insecure origin), the value is on screen anyway */
         }
         setDone(true);
         setTimeout(() => setDone(false), 1400);
@@ -52,7 +52,7 @@ export function CollapseButton({ onClick }: { onClick: () => void }) {
     <button
       onClick={onClick}
       aria-label="Hide the detail panel"
-      title="Hide this panel — the map takes the width"
+      title="Hide this panel, the map takes the width"
       className="flex shrink-0 items-center gap-1 rounded border border-edge bg-ink-700 px-2 py-1 text-[11px] leading-none text-dim hover:bg-ink-600 hover:text-text"
     >
       hide
@@ -137,7 +137,7 @@ export default function IncidentDetailPanel({
             <button
               onClick={onDismiss}
               aria-label="Clear this incident"
-              title="Deselect this incident — clears it from the map"
+              title="Deselect this incident, clears it from the map"
               className="rounded border border-edge bg-ink-700 px-2 py-1 text-[11px] leading-none text-dim hover:bg-ink-600 hover:text-text"
             >
               ✕
@@ -155,14 +155,14 @@ export default function IncidentDetailPanel({
         </h2>
 
         {/* A finished ticket keeps its record, but nothing below is a dispatch
-            any more — say so once, and give the operator the one button that
+            any more, so say so once and give the operator the one button that
             takes it off their screen. */}
         {done && (
           <div className="mt-2 flex items-start justify-between gap-3 rounded-md border border-edge bg-ink-700/60 px-3 py-2">
             <p className="text-[12px] leading-snug text-dim">
               {incident.status === "cancelled"
-                ? "Cancelled — no crew should be dispatched. The span has been cleared from the map."
-                : "Closed — the poles have reported supply back. The span has been cleared from the map."}
+                ? "Cancelled. No crew should be dispatched. The span has been cleared from the map."
+                : "Closed. The poles have reported supply back. The span has been cleared from the map."}
             </p>
             <button
               onClick={onDismiss}
@@ -179,7 +179,7 @@ export default function IncidentDetailPanel({
               <div className="text-[11px] uppercase tracking-wider text-dim">Drive to</div>
               <div className="mt-0.5 font-mono text-base text-text">{fmt.coord(incident.nav)}</div>
               <div className="mt-1 text-[12px] text-dim">
-                PIN {incident.pincode ?? "—"}
+                PIN {incident.pincode ?? "-"}
                 {incident.pincode_inferred && (
                   <span className="ml-1 text-medium" title="This pole had no PIN in the asset export; taken from the nearest pole that did.">
                     (inferred)
@@ -212,7 +212,7 @@ export default function IncidentDetailPanel({
           )}
           {inferred && (
             <div className="mt-2 text-[12px] text-medium">
-              Pole ordering for this transformer was never surveyed — it was inferred from pole
+              Pole ordering for this transformer was never surveyed; it was inferred from pole
               coordinates. <b>Trust the coordinates over the pole IDs</b>; the IDs may be off by one.
             </div>
           )}
@@ -333,7 +333,7 @@ export default function IncidentDetailPanel({
           )}
           {incident.status === "closed" && (
             <span className="text-[12px] text-good">
-              Closed — restoration confirmed from telemetry
+              Closed, restoration confirmed from telemetry
               {incident.verify_latency_s !== null && ` in ${fmt.dur(incident.verify_latency_s)}`}.
             </span>
           )}
@@ -359,7 +359,7 @@ export default function IncidentDetailPanel({
                 title={
                   brief.source === "model"
                     ? `Written by ${brief.model}. Every figure was computed before the model was called.`
-                    : "Deterministic template — no model was called."
+                    : "Deterministic template, no model was called."
                 }
               >
                 {brief.source === "model" ? brief.model : "deterministic"}

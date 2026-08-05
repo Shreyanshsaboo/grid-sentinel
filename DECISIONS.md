@@ -1,21 +1,21 @@
 # Decision log
 
 Newest first. Each entry: what I chose, what I rejected, and why. Assumptions I
-made where the brief was ambiguous are marked **ASSUMPTION** — those are the
+made where the brief was ambiguous are marked **ASSUMPTION**; those are the
 ones to argue with.
 
 ---
 
 ## 25. Cancelling a ticket suppresses its dark region until the poles come back
 
-**Chose:** remember the cancelled region — its pole set and signature — and
+**Chose:** remember the cancelled region, its pole set and signature, and
 filter any later hypothesis that matches it, with one line in the Filtered tab
 saying which cancellation is doing the filtering. The record is dropped as soon
 as any of those poles reports supply back.
 
 **Rejected:** treating cancel as "drop the ticket", which is what it did first.
 
-**Why.** The poles are still dark after a cancellation — that is the normal
+**Why.** The poles are still dark after a cancellation. That is the normal
 case, because the usual reason to cancel is darkness the operator can explain
 and the system cannot. The next detection pass re-localized the same region,
 `_find_match` looked only at *open* tickets, found nothing, and raised the
@@ -27,8 +27,8 @@ The expiry matters as much as the suppression: the ruling was about one stretch
 of darkness, not about that wire forever. Once the region reports supply back
 the record goes, and a genuine fault there tomorrow raises a ticket normally.
 Both directions have tests, and the suppression is logged once per cancellation
-rather than once per pass so decision 11 — everything suppressed is visible,
-with a sentence — does not turn the Filtered tab into a heartbeat.
+rather than once per pass so decision 11 (everything suppressed is visible,
+with a sentence) does not turn the Filtered tab into a heartbeat.
 
 **ASSUMPTION:** cancelling means "this dark region is not a dispatch", not "this
 particular ticket is untidy". If the department wants the second meaning, this
@@ -43,7 +43,7 @@ scope is dark *right now*.
 is what I shipped first.
 
 **Why.** Decision 12 says suppression must match the *scope* of the planned
-work, and it does — but I applied the test one hypothesis at a time. A
+work, and it does, but I applied the test one hypothesis at a time. A
 transformer-wide shutdown does not reliably produce a single clean dark subtree:
 poles gasp at slightly different moments, and a few sit behind a mis-inferred
 parent, so the localizer correctly reports one large cluster plus a couple of
@@ -57,7 +57,7 @@ scores PASS/FAIL rather than printing output for a human to skim: a published
 52-pole shutdown produced one suppression record and one five-pole false ticket,
 and the run failed.
 
-The half that had to survive the fix is the one decision 12 is about — a real
+The half that had to survive the fix is the one decision 12 is about: a real
 fault during a published window still darkens only its own stretch of line, so
 the scope stays mostly lit and it is still ticketed. Both directions have tests.
 
@@ -69,7 +69,7 @@ gasped, plus any other affected pole that later reports supply back.
 **Rejected:** the whole monitored affected set, which is what I shipped first.
 
 **Why.** Only ~70% of poles manage a dying gasp. The rest are *inferred* dark
-because they hang below one that did — and a pole that never reported darkness
+because they hang below one that did, and a pole that never reported darkness
 has nothing to send when supply returns. Its device was already quiet, so the
 next thing we hear from it is an ordinary heartbeat, up to 15 minutes later.
 Counting those poles in the denominator let poles that produced no evidence of
@@ -78,8 +78,8 @@ instance, tickets sat at a restored fraction of **0.72** with every pole in the
 area demonstrably energized, and would not verify until a full heartbeat interval
 had passed. That fails the brief's 120 s restoration target for no good reason.
 
-The fix is the asymmetry the localizer is already built on — *a gasp is proof of
-dark, a heartbeat is proof of light, silence is not evidence* — applied to
+The fix is the asymmetry the localizer is already built on (*a gasp is proof of
+dark, a heartbeat is proof of light, silence is not evidence*) applied to
 restoration as well. Poles outside the gasp set that do report in are added to
 both sides of the ratio, so they can only help, never block. A pole that gasped
 and stays dark still blocks, which is the half that matters. Two tests pin both
@@ -96,7 +96,7 @@ to be a better trade than a column that breaks an existing volume.
 **Chose:** `load_open()` reconstructs the `LiveIncident` working objects from
 their database rows.
 
-**Rejected:** what was there — reading the rows only to advance the id counter.
+**Rejected:** what was there, reading the rows only to advance the id counter.
 
 **Why.** Open tickets live in memory during a run and are mirrored to the
 database. Reloading only the rows made every ticket that outlived a restart a
@@ -108,7 +108,7 @@ measurement run kept stalling on a ticket that would not clear, which is the
 second time in this project that a harness caught a product bug rather than a
 measurement bug.
 
-The one thing not reconstructed is `confirmed_dark` (see decision 23) — it is
+The one thing not reconstructed is `confirmed_dark` (see decision 23); it is
 only meaningful inside the debounce window, which a ticket that exists is past.
 
 ## 21. Measurement harness attributed incidents to faults by timestamp alone
@@ -119,7 +119,7 @@ between trials.
 **Rejected:** publishing the first set of numbers I measured.
 
 **Why.** My first performance run reported 4 of 8 faults "undetected". They were
-not — the harness picked "the newest fresh open incident", and when two trials
+not: the harness picked "the newest fresh open incident", and when two trials
 overlapped it attributed trial N's incident to trial N+1 and then declared
 N+1 a miss. The system was correct and my ruler was wrong. Fixed by matching on
 `dt_id` and waiting for a quiet network between trials. I am recording this
@@ -133,7 +133,7 @@ counters.
 
 **Rejected:** the count of messages `tick()` happened to return at injection.
 
-**Why.** Gasps are scheduled 0.2–2.5 s in the future to model real radio delay,
+**Why.** Gasps are scheduled 0.2 to 2.5 s in the future to model real radio delay,
 so `tick()` at injection time returns almost none of them. The endpoint was
 reporting `dying_gasps_sent: 0` for faults that produced 30 gasps. Harmless to
 the system, actively misleading to a reviewer driving the API.
@@ -171,13 +171,13 @@ Dockerfile is cheaper than a future engineer discovering it in production.
 
 ## 16. Debounce scales with evidence instead of being one number
 
-**Chose:** 12 s for ≥25 poles, 40 s for 2–24, **15 minutes** for a single dark
+**Chose:** 12 s for ≥25 poles, 40 s for 2 to 24, **15 minutes** for a single dark
 pole that has monitored poles below it.
 
 **Rejected:** one global debounce.
 
 **Why.** The discriminator between "the span above this pole snapped" and "this
-pole's lamp circuit failed" is a heartbeat from a pole below it — and that only
+pole's lamp circuit failed" is a heartbeat from a pole below it, and that only
 arrives on the 15-minute heartbeat interval. Waiting is what makes the case
 decidable. The cost is a 15-minute detection latency for outages affecting ~4
 households; the benefit is that lamp-circuit failures stop generating crew
@@ -191,7 +191,7 @@ four-household outage than send a crew to a working line.
 **Rejected:** splitting them into two tickets.
 
 **Why.** The FAQ says this is my judgement to defend. On an inferred tree, one
-fault frequently *looks* like several — the dark region does not form a clean
+fault frequently *looks* like several: the dark region does not form a clean
 subtree when a few poles are attached to the wrong branch, so the gasping poles
 arrive as two or three disconnected fragments. Geometric merging is what puts
 them back together. Measured over 400 injected faults, one fault produces exactly
@@ -203,7 +203,7 @@ simultaneous and within 55 m, are reported as one. A crew sent to one end of a
 60 m corridor walks past both breaks; a control room handed thirty tickets for
 one wire stops reading them. I optimised for the second failure because it is the
 one the brief calls out as worse than no system at all. **I have not separately
-quantified how often two real breaks get merged** — it needs a targeted
+quantified how often two real breaks get merged**; it needs a targeted
 two-fault harness I did not write, so treat the trade-off as argued rather than
 measured.
 
@@ -217,7 +217,7 @@ next to the number.
 
 **Rejected:** calibrating against "the pole IDs are exactly right".
 
-**Why.** Exact pole IDs are not what a crew acts on — they drive to a
+**Why.** Exact pole IDs are not what a crew acts on; they drive to a
 coordinate. On inferred topology the IDs are frequently off by one while the
 location is right, and a score that punished that would be pessimistic about a
 usable answer. Measured aggregate calibration: 0.797 predicted vs 79.4% actual
@@ -225,7 +225,7 @@ usable answer. Measured aggregate calibration: 0.797 predicted vs 79.4% actual
 
 **Known weakness:** per-band separation is poor in the middle. Measured over 400
 faults, the high band runs 82.4% correct on surveyed topology and the low band
-40.0%, so the bands order correctly and the low band is honestly bad — but the
+40.0%, so the bands order correctly and the low band is honestly bad, but the
 medium band (72.7% surveyed, 68.0% inferred) carries most of the mass and is not
 sharply separated from either neighbour. On inferred topology the high band is
 nearly empty (n=16), which is arguably correct: you cannot be very sure about a
@@ -233,7 +233,7 @@ line whose wiring you guessed. I chose
 to document that rather than tune the weights until the bands looked good on
 the same data I measured them with.
 
-## 13. Silence is never darkness — and a dead modem's silence carries no weight
+## 13. Silence is never darkness, and a dead modem's silence carries no weight
 
 **Chose:** silence is `UNKNOWN`; the likelihood walk assigns gasp probability
 **0** to poles with no device, firmware 1.2.x, and devices already silent before
@@ -283,7 +283,7 @@ that gets pressed at 3 a.m. by someone who wants the list to be shorter. If the
 telemetry is wrong, the right fix is a device alert on the poles that are lying,
 which the system already raises. **ASSUMPTION:** no legitimate workflow needs to
 close a ticket while the poles are dark. If one exists (a permanently
-decommissioned line, say), it should be an explicit `cancelled` with a reason —
+decommissioned line, say), it should be an explicit `cancelled` with a reason,
 which the lifecycle already supports.
 
 ## 9. The AI writes the brief, never the location
@@ -315,14 +315,14 @@ to be genuinely usable, and the console labels which renderer produced the brief
 
 **Why.** G4 says the reviewer must be able to open the public URL with no API
 key of their own. A submission that shows "AI unavailable" everywhere counts as
-broken. So the fallback is not an error state — it is the default.
+broken. So the fallback is not an error state; it is the default.
 
 ## 7. WebSocket pushes are hints, never state
 
 **Chose:** every push says "incident X changed"; the client re-reads REST.
 
 **Why.** The brief calls out WebSockets behind a proxy as a classic deployment
-failure. With hints-only, a refused upgrade costs freshness and nothing else —
+failure. With hints-only, a refused upgrade costs freshness and nothing else:
 the console polls every 4 s and behaves identically. The header shows which
 transport is live so the failure is visible rather than silent.
 
@@ -335,7 +335,7 @@ transport is live so the failure is visible rather than silent.
 **Why.** G2 forbids a manual migration step, and the schema never migrates in
 place during this exercise. A migration tool a reviewer has to invoke is exactly
 the failure the gate guards against. The moment this had real history to
-preserve, Alembic goes in — that is one file and a `command.upgrade` call at
+preserve, Alembic goes in; that is one file and a `command.upgrade` call at
 startup.
 
 ## 5. The network model lives in memory, not in the database
@@ -344,7 +344,7 @@ startup.
 
 **Rejected:** recursive CTEs; a graph database.
 
-**Why.** The access pattern is one query — "everything downstream of this pole" —
+**Why.** The access pattern is one query, "everything downstream of this pole",
 run thousands of times per detection pass. As dicts that is a stack walk in
 microseconds. As a recursive CTE it is a round trip per hypothesis and the
 detection loop spends its entire budget on I/O. Rebuild-on-boot is fast enough
@@ -365,7 +365,7 @@ one file is why the numbers in ARCHITECTURE.md can be trusted, and it is why the
 ## 3. The localizer is a likelihood argument, not a graph rule
 
 **Chose:** LCA of the gasping poles as the maximum-likelihood cut, then an
-upward walk weighted by the silence likelihood ratio ∏(1 − gₚ).
+upward walk weighted by the silence likelihood ratio ∏(1 - g_p).
 
 **Rejected:** "cut at the topmost dark pole" as a bare rule.
 
@@ -373,7 +373,7 @@ upward walk weighted by the silence likelihood ratio ∏(1 − gₚ).
 far a corridor should extend when the boundary poles are silent, and no
 principled confidence. The likelihood formulation answers both with the same
 arithmetic: how far up the corridor goes, and what the posterior is on each
-candidate span. It also produced the lamp-circuit discriminator for free — the
+candidate span. It also produced the lamp-circuit discriminator for free: the
 same ratio, applied downward.
 
 ## 2. Poles per DT capped at a 1.4 km radius
@@ -395,7 +395,7 @@ geometry.
 **Why.** The interesting work here is the algorithm and the product judgement,
 not the framework. Libraries used: FastAPI, SQLAlchemy 2.0 (async), Pydantic,
 React, Leaflet + CARTO free basemap tiles (no API key), Tailwind. No graph
-library — the forest is 40 lines of dicts and a KD-tree would have been a
+library: the forest is 40 lines of dicts and a KD-tree would have been a
 dependency for nothing. No geocoding service: PIN codes for the ~3% of poles
 missing one come from the nearest pole that has one, which is free, offline, and
 more accurate inside a subdivision than a reverse-geocode round trip.
@@ -418,7 +418,7 @@ In the order I would do it.
 3. **Use the learned topology properly.** The constraint harvesting works and is
    tested, but the graph is only re-inferred on demand. It should re-infer on a
    schedule, report how much the tree changed, and show the operator "this
-   transformer's wiring is now 84% confident, up from 61% — from 9 observed
+   transformer's wiring is now 84% confident, up from 61%, from 9 observed
    outages". That is the artefact that justifies the survey budget.
 4. **A real backfill path.** Right now a six-hour-old retry is archived and
    dropped from state. It should be replayable into a shadow state store so we
@@ -451,7 +451,7 @@ In the order I would do it.
   invented pole and PIN codes, which is the failure that matters, but it would
   not catch a fabricated *quantity* ("about 400 households" when the record says
   38). Numeric grounding is the obvious next check.
-- **No authentication at all.** Deliberate, per the brief — but the simulator
+- **No authentication at all.** Deliberate, per the brief, but the simulator
   endpoints are open on the public URL, so anyone can inject a fault into the
   demo. `SIMULATOR_ENABLED=false` turns them off for a production-shaped deploy.
 - **The console is not responsive below ~1400 px.** Optimised for a control-room

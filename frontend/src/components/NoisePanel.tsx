@@ -8,7 +8,7 @@
  * Two very different things live under "not an outage", and they are separated
  * because they deserve different reactions:
  *
- *   A pole contradicting itself — dark, with lit poles below it — is one
+ *   A pole contradicting itself (dark, with lit poles below it) is one
  *   device's lamp circuit. It is a work order, and there are usually a handful.
  *
  *   A modem that has stopped talking is a blind spot. Never an outage, but
@@ -83,8 +83,8 @@ export default function NoisePanel({
           Blind spots ({silentTotal})
         </h3>
         <p className="mb-2 text-[11px] leading-snug text-dim">
-          Modems that have stopped reporting while their line looks fine. Never an outage —
-          silence is not evidence of darkness — but a fault under one of these poles is localized
+          Modems that have stopped reporting while their line looks fine. Never an outage,
+          because silence is not evidence of darkness, but a fault under one of these poles is localized
           with less evidence and a wider search corridor.
         </p>
         <ul className="space-y-1.5">

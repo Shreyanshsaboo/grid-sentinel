@@ -3,9 +3,9 @@
 Design note (expanded in ARCHITECTURE.md): the hot path does not touch this.
 Pole liveness lives in a plain dict in `app.core.state`, because detection has
 to run every few seconds over 5,600 poles and a round trip to Postgres per pole
-would dominate the latency budget. The database is the durable record —
-telemetry archive, incidents, tickets, audit trail, learned topology evidence —
-and it is what the in-memory state is rebuilt from on restart.
+would dominate the latency budget. The database is the durable record: the
+telemetry archive, incidents, tickets, audit trail and learned topology
+evidence, and it is what the in-memory state is rebuilt from on restart.
 
 All column types are deliberately portable (JSON, not JSONB; no ARRAY, no
 server-side functions) so the same schema runs on Postgres in `docker compose`

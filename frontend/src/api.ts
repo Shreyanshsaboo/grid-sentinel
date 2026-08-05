@@ -2,7 +2,7 @@
  *
  * WebSocket messages are hints, never state: every push says "something
  * changed", and the client re-reads REST. That means the console behaves
- * identically when a host's proxy refuses the upgrade — it just polls instead.
+ * identically when a host's proxy refuses the upgrade; it just polls instead.
  */
 
 export type Incident = {
@@ -299,14 +299,14 @@ export function subscribe(onChange: () => void, onTransport: (t: string) => void
 
 export const fmt = {
   ago(iso: string | null): string {
-    if (!iso) return "—";
+    if (!iso) return "-";
     const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
     if (s < 60) return `${Math.round(s)}s ago`;
     if (s < 3600) return `${Math.round(s / 60)}m ago`;
     return `${Math.round(s / 3600)}h ago`;
   },
   dur(s: number | null): string {
-    if (s === null || s === undefined) return "—";
+    if (s === null || s === undefined) return "-";
     return s < 60 ? `${s.toFixed(0)}s` : `${(s / 60).toFixed(1)}m`;
   },
   coord(nav: [number, number]): string {

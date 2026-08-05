@@ -37,12 +37,12 @@ docker info | grep -i "server version"   # daemon is actually running
 ## Run it (one command)
 
 ```bash
-git clone <REPO_URL>
+git clone https://github.com/Shreyanshsaboo/grid-sentinel.git
 cd grid-sentinel
 docker compose up
 ```
 
-First run takes **2–4 minutes** (pulls `node:20-alpine`, `python:3.12-slim`,
+First run takes **2 to 4 minutes** (pulls `node:20-alpine`, `python:3.12-slim`,
 `postgres:16-alpine`, builds the console). Subsequent runs start in **~15
 seconds**.
 
@@ -87,8 +87,8 @@ detail panel shows the span, the coordinates and the PIN code.
 Or from the shell:
 
 ```bash
-# Break a span. The response tells you the ground truth — which span it
-# actually broke — so you can check the answer.
+# Break a span. The response tells you the ground truth, which span it
+# actually broke, so you can check the answer.
 curl -sX POST localhost:8000/api/v1/sim/fault/span \
      -H 'content-type: application/json' -d '{"topology":"surveyed"}' | python3 -m json.tool
 
@@ -113,15 +113,15 @@ PASS/FAIL for each:
 | Scenario | Expected |
 |---|---|
 | One span fault | Exactly one ticket, located, with a PIN code |
-| Three simultaneous faults | Three tickets — not one, not thirty |
+| Three simultaneous faults | Three tickets, not one, not thirty |
 | Dead modem, line still live | No ticket, ever |
 | Published load shedding | No ticket; a suppression record with a reason |
 | Repair | Auto-verified from telemetry, nobody clicks anything |
 | Resolved while poles are dark | Disputed, and `close` refused with 409 |
 
 It runs against the container from your shell (the script is not baked into the
-image — it is a client, and it only needs `httpx`). A full run takes **4–6
-minutes**, most of it deliberate waiting: detection is debounced 12–40 s and
+image; it is a client, and it only needs `httpx`). A full run takes **4 to 6
+minutes**, most of it deliberate waiting: detection is debounced 12 to 40 s and
 restoration is held for 30 s after the poles report back. `--quick` skips the two
 restoration scenarios. The exit code is 0 only if every scenario passed.
 
@@ -141,7 +141,7 @@ this:
 ```
 
 If a scenario fails, the line under it says what was observed rather than just
-that it failed — the two suppression bugs in DECISIONS.md #24 were both found
+that it failed, and the two suppression bugs in DECISIONS.md #24 were both found
 this way.
 
 **5. API documentation:** <http://localhost:8000/docs>.
@@ -155,14 +155,14 @@ them. Copy `.env.example` to `.env` only to change something.
 
 | Variable | Required | Default | What it does |
 |---|---|---|---|
-| `DATABASE_URL` | no | `postgresql+asyncpg://grid:grid@db:5432/grid` (set by compose) | Also accepts `sqlite+aiosqlite:////app/data/grid.db` (four slashes — an absolute path) for a single-container deploy. `postgres://` and `postgresql://` URLs are rewritten to the asyncpg driver automatically, which is what most hosts hand you. |
+| `DATABASE_URL` | no | `postgresql+asyncpg://grid:grid@db:5432/grid` (set by compose) | Also accepts `sqlite+aiosqlite:////app/data/grid.db` (four slashes, an absolute path) for a single-container deploy. `postgres://` and `postgresql://` URLs are rewritten to the asyncpg driver automatically, which is what most hosts hand you. |
 | `HOST_PORT` | no | `8000` | Host port for the console. Change if 8000 is taken. |
-| `ANTHROPIC_API_KEY` | **no** | empty | Enables the LLM crew brief. **Without it everything still works** — the brief renders from a deterministic template and the console says so. |
+| `ANTHROPIC_API_KEY` | **no** | empty | Enables the LLM crew brief. **Without it everything still works**: the brief renders from a deterministic template and the console says so. |
 | `ANTHROPIC_MODEL` | no | `claude-opus-5` | Model for the crew brief. |
 | `AI_TIMEOUT_S` | no | `12` | After this the brief falls back to the template. |
 | `AI_MAX_OUTPUT_TOKENS` | no | `2500` | Covers thinking plus the JSON brief. |
 | `DETECTION_INTERVAL_S` | no | `3` | How often dirty transformers are re-evaluated. |
-| `DEBOUNCE_S` | no | `40` | Hold before a 2–24 pole dark region becomes a ticket. |
+| `DEBOUNCE_S` | no | `40` | Hold before a 2 to 24 pole dark region becomes a ticket. |
 | `DEBOUNCE_LARGE_S` / `DEBOUNCE_LARGE_POLES` | no | `12` / `25` | Fast path for large outages. |
 | `SILENCE_THRESHOLD_S` | no | `1900` | Two missed heartbeats plus jitter. A device quiet this long is *unknown*, never dark. |
 | `CLUSTER_RADIUS_M` | no | `55` | Dark-region grouping radius, used only where topology was inferred. |
@@ -171,7 +171,7 @@ them. Copy `.env.example` to `.env` only to change something.
 | `INGEST_QUEUE_MAX` | no | `200000` | Archive queue. Beyond this, audit rows are shed (counted, never state). |
 | `SIMULATOR_ENABLED` | no | `true` | Set `false` for a production-shaped deployment with no injection endpoints. |
 | `REGENERATE_NETWORK` | no | `false` | Rebuild the synthetic network instead of using the committed CSVs. |
-| `LOG_LEVEL` | no | `INFO` | `DEBUG` is loud — the simulator emits ~6 msg/s of heartbeats. |
+| `LOG_LEVEL` | no | `INFO` | `DEBUG` is loud; the simulator emits ~6 msg/s of heartbeats. |
 
 > **Secrets:** there are none in this repo, and `ANTHROPIC_API_KEY` is read from
 > the environment only. `.env` is gitignored; `.env.example` contains no values.
@@ -203,7 +203,7 @@ fly deploy
 ```
 
 `fly.toml` is committed with the volume mounted at `/app/data`, `DATABASE_URL`
-set to SQLite on that volume, and **512 MB of memory** — the 256 MB default is
+set to SQLite on that volume, and **512 MB of memory**, because the 256 MB default is
 OOM-killed while inferring the topology at boot.
 
 ### Anything else
@@ -216,11 +216,11 @@ docker run -p 8000:8000 \
 
 Note the **four** slashes. `sqlite+aiosqlite:///./data/grid.db` is a *relative*
 path and resolves against the image's working directory (`/app/backend`), which
-the non-root user cannot write to — you get `PermissionError: [Errno 13]
+the non-root user cannot write to, so you get `PermissionError: [Errno 13]
 Permission denied: 'data'` on startup. Only `/app/data` is writable.
 
 > **Free tiers cold-start.** The live demo sleeps after inactivity and takes
-> **40–60 seconds** to wake on the first request. If the page hangs, wait — it
+> **40 to 60 seconds** to wake on the first request. If the page hangs, wait; it
 > is not broken. This is also why the demo video exists.
 
 ---
@@ -249,7 +249,7 @@ HOST_PORT=8080 docker compose up      # then use http://localhost:8080
 
 Postgres takes a few seconds to run `initdb` on first boot, and the app dies if
 it connects before that. The compose file has a `healthcheck` on `db` and
-`depends_on: condition: service_healthy` precisely to prevent this — if you have
+`depends_on: condition: service_healthy` precisely to prevent this. If you have
 edited the compose file and removed either, this is why.
 
 ```bash
@@ -260,7 +260,7 @@ docker compose up --force-recreate
 ### `sh: tsc: not found` / `vite: not found` during the build
 
 npm skipped devDependencies. This happens when `NODE_ENV=production` is set in
-the build environment or the npm config has `omit=dev` — I hit exactly this
+the build environment or the npm config has `omit=dev`. I hit exactly this
 locally. The Dockerfile pins it with `npm ci --include=dev`. If you have changed
 that line, change it back.
 
@@ -297,13 +297,13 @@ Fixed, but worth knowing what it looked like: after a restart, open tickets were
 reloaded as database rows only, not back into the detection loop's working set.
 Nothing checked them for restoration, so they stayed open forever, and new
 evidence for the same wire raised a *second* ticket beside the first. If you see
-this, you are running a build from before that fix — `IncidentManager.load_open`
+this, you are running a build from before that fix. `IncidentManager.load_open`
 should call `_from_row`, and `test_an_open_ticket_survives_a_restart_and_can_still_verify`
 covers it.
 
 ### The console loads but every panel is empty, and `/api/v1/health` 404s
 
-You are looking at a stale frontend build served without the backend — usually
+You are looking at a stale frontend build served without the backend, usually
 `npm run preview` instead of the container. In production the console and the API
 are the **same origin and the same process**. Use the container, or run the Vite
 dev server (`npm run dev`), which proxies `/api` and `/ws` to `localhost:8000`.
@@ -313,7 +313,7 @@ dev server (`npm run dev`), which proxies `/api` and `/ws` to `localhost:8000`.
 The WebSocket upgrade is not getting through. This is common behind proxies that
 do not forward `Upgrade`/`Connection` headers, and on some free tiers.
 
-**Nothing is broken.** Pushes are hints, not state — the console re-reads REST on
+**Nothing is broken.** Pushes are hints, not state. The console re-reads REST on
 every push, so with the socket down it just polls every 4 s and the only cost is
 freshness. If you want the socket working behind nginx:
 
@@ -335,13 +335,13 @@ The app already runs with `--proxy-headers --forwarded-allow-ips "*"`, so
 You are serving the console from a different origin than the API. In the
 container they are the same origin and CORS never applies. The API does send
 `Access-Control-Allow-Origin: *` so a reviewer can drive it from their own
-tooling — if you are seeing CORS errors, check that the request is actually
+tooling. If you are seeing CORS errors, check that the request is actually
 reaching the app and not a proxy returning an error page.
 
 ### Map tiles do not load
 
 Tiles come from CARTO's free basemap CDN over the public internet. On a network
-that blocks it the map renders empty (dark) but **everything else works** — the
+that blocks it the map renders empty (dark) but **everything else works**: the
 incident feed, coordinates, PIN codes and the crew brief are all independent of
 tiles. Coordinates are always shown as text and are copyable, precisely so the
 map is never load-bearing.
@@ -353,15 +353,15 @@ On a 512 MB instance that is tight once Python's allocator fragments. Options:
 
 ```bash
 REGENERATE_NETWORK=true   # plus edit GenConfig in backend/app/sim/network_gen.py
-                          # to reduce dts_per_feeder — a 2,000-pole network fits in ~200 MB
+                          # to reduce dts_per_feeder. A 2,000-pole network fits in ~200 MB
 TELEMETRY_RETENTION_ROWS=200000   # smaller archive
 ```
 
 Render's free web service (512 MB) runs it; Fly's smallest (256 MB) does not.
 
-### Startup takes 40–60 s and the first request times out
+### Startup takes 40 to 60 s and the first request times out
 
-Free-tier cold start. The instance was asleep. Wait and retry — the health check
+Free-tier cold start. The instance was asleep. Wait and retry; the health check
 will start answering. Say so to anyone reviewing, which is why it is also in the
 README.
 
@@ -369,16 +369,16 @@ README.
 
 Three legitimate reasons, in order of likelihood:
 
-1. **It is still in the debounce window.** 12–40 s for most faults, and **15
+1. **It is still in the debounce window.** 12 to 40 s for most faults, and **15
    minutes** for a single-pole outage that has monitored poles below it (that
-   wait is what distinguishes a snapped span from a failed lamp circuit — see
+   wait is what distinguishes a snapped span from a failed lamp circuit, see
    ARCHITECTURE.md). The header shows a `debouncing` count.
 2. **It was suppressed.** Check the **Filtered** tab or
    `GET /api/v1/suppressions`. A published load-shedding window is supposed to be
    suppressed.
-3. **No gasps arrived.** ~2–3% of faults produce no dying gasp at all (30% loss
+3. **No gasps arrived.** ~2 to 3% of faults produce no dying gasp at all (30% loss
    per device, firmware 1.2.x sends none, 4% of the fleet is offline). The
-   response from the injection endpoint tells you how many gasps were sent — if
+   response from the injection endpoint tells you how many gasps were sent. If
    it says 0, this is the case, and detection would fall back to missed
    heartbeats ~30 minutes later.
 
@@ -393,7 +393,7 @@ cd backend && python -m pytest -q
 ### `docker compose up` succeeds but the console shows 0 poles
 
 The CSVs under `data/` are missing (they are committed, so this means they were
-deleted or excluded). The app regenerates them from a fixed seed on boot — check
+deleted or excluded). The app regenerates them from a fixed seed on boot; check
 the logs for `generating synthetic network`. If `data/` is not writable in your
 container, that regeneration fails; the Dockerfile chowns it to the `grid` user
 for this reason.
@@ -403,7 +403,7 @@ for this reason.
 ## Reset to a clean state
 
 ```bash
-# Repair every simulated fault and revive every device — keeps the tickets.
+# Repair every simulated fault and revive every device. Keeps the tickets.
 curl -sX POST localhost:8000/api/v1/sim/reset
 
 # Wipe the database (incidents, telemetry, everything) and start over.
@@ -430,7 +430,7 @@ pip install -r backend/requirements-dev.txt
 cd backend && DATABASE_URL="sqlite+aiosqlite:///../data/grid.db" \
   uvicorn app.main:app --reload --port 8000
 
-# Frontend (separate terminal) — proxies /api and /ws to :8000
+# Frontend (separate terminal). Proxies /api and /ws to :8000
 cd frontend && npm install && npm run dev     # http://localhost:5173
 
 # Tests and lint

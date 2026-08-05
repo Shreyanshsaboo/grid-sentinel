@@ -6,7 +6,7 @@
  * Everything on the board comes from `GET /api/v1/sim/state`, never from what
  * this component happens to remember. That is a correctness property, not a
  * refactor: the panel unmounts whenever the operator looks at the incident feed,
- * and a repair button that lives in component state disappears with it — leaving
+ * and a repair button that lives in component state disappears with it, leaving
  * "repair everything" as the only reachable way out, which closes every ticket
  * on the board at once.
  *
@@ -22,7 +22,7 @@ import { api, fmt } from "../api";
 type Result = { at: number; label: string; body: any };
 
 /** Verdict styling. `in_corridor` is deliberately not red: a corridor that
- *  contains the answer is a correct, honest result — it is what the system
+ *  contains the answer is a correct, honest result; it is what the system
  *  promises when half the network has no surveyed pole ordering. */
 const VERDICT: Record<string, { label: string; cls: string }> = {
   exact: { label: "exact span", cls: "border-good/50 bg-good/10 text-good" },
@@ -124,7 +124,7 @@ function FaultCard({
         <span className={`rounded border px-1.5 py-px text-[10px] ${v.cls}`}>{v.label}</span>
       </div>
 
-      {/* Ground truth — the half of the comparison detection never sees. */}
+      {/* Ground truth: the half of the comparison detection never sees. */}
       <div className="mt-1.5 text-[11.5px] leading-snug text-text/90">
         <span className="text-dim">Broke: </span>
         <span className="font-mono">{fault.label}</span>
@@ -241,7 +241,7 @@ export default function SimulatorPanel({
       <div className="border-b border-edge px-3 py-2">
         <h2 className="text-[13px] font-semibold text-text">Fault simulator</h2>
         <p className="mt-0.5 text-[11px] leading-snug text-dim">
-          Injects real telemetry — including the 30% of dying gasps that never arrive and the
+          Injects real telemetry, including the 30% of dying gasps that never arrive and the
           firmware 1.2 devices that just go quiet. The detection side has no idea what you
           pressed; the board below is the only place the two are ever compared.
         </p>
@@ -275,7 +275,7 @@ export default function SimulatorPanel({
 
         {active.length === 0 && repaired.length === 0 && (
           <div className="rounded border border-dashed border-edge px-2.5 py-3 text-[11.5px] leading-snug text-dim">
-            Nothing injected yet. Break something below, then press <b>skip the wait</b> — the
+            Nothing injected yet. Break something below, then press <b>skip the wait</b>. The
             ticket, its confidence, and how far it lands from the real break all appear here.
           </div>
         )}

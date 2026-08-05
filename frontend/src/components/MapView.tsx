@@ -100,8 +100,8 @@ export default function MapView({ incidents, selected, dtPoles, onSelect }: Prop
   const inferred = selected && selected.topology_source !== "surveyed";
   // A cancelled or closed ticket has no fault to walk to. Keeping its span,
   // corridor and dark poles painted would tell an operator to dispatch against
-  // an outage that is over, so the geometry comes off the map with the ticket —
-  // the panel on the right still holds the record for anyone reading it back.
+  // an outage that is over, so the geometry comes off the map with the ticket.
+  // The panel on the right still holds the record for anyone reading it back.
   const live = !!selected && !["closed", "cancelled"].includes(selected.status);
 
   return (
@@ -114,7 +114,7 @@ export default function MapView({ incidents, selected, dtPoles, onSelect }: Prop
       />
       <Recenter target={selected ? selected.nav : null} zoom={16} />
 
-      {/* Poles of the affected transformer — context for the dark region. */}
+      {/* Poles of the affected transformer: context for the dark region. */}
       {live &&
         selected &&
         dtPoles.map((p) => {

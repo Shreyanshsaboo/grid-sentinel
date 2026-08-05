@@ -26,7 +26,7 @@ function storedTheme(): Theme | null {
     const v = localStorage.getItem(THEME_STORAGE_KEY);
     return v === "light" || v === "dark" ? v : null;
   } catch {
-    return null; // storage blocked (private mode, embedded webview) — not fatal
+    return null; // storage blocked (private mode, embedded webview), not fatal
   }
 }
 
@@ -72,7 +72,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
-      /* storage blocked — the choice still holds for this session */
+      /* storage blocked, the choice still holds for this session */
     }
   }, []);
 

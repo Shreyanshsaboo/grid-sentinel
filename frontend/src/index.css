@@ -19,7 +19,7 @@
    (bg-critical/15). The accent hues are NOT shared between the themes: the
    dark-mode accents are tuned to glow against near-black and go muddy on white,
    so the light theme darkens each one until it clears ~4.5:1 against its own
-   background. Severity keeps its ordering in both — red, orange, amber, blue.
+   background. Severity keeps its ordering in both: red, orange, amber, blue.
    --------------------------------------------------------------------------- */
 :root,
 :root[data-theme="dark"] {
@@ -41,7 +41,7 @@
   --c-low: 94 176 255;
   --c-good: 56 211 159;
 
-  /* Ring around a map pin — a halo of the page colour, so pins stay legible
+  /* Ring around a map pin: a halo of the page colour, so pins stay legible
      when they land on top of a line or another pin. */
   --c-pin-halo: 10 14 20;
 }
@@ -168,7 +168,7 @@ body {
 }
 
 /* Respect users who have asked the OS to stop animating things. The pulse is
-   an attention cue, not information — everything it marks is also in the list. */
+   an attention cue, not information; everything it marks is also in the list. */
 @media (prefers-reduced-motion: reduce) {
   .fault-pin .ring {
     animation: none;

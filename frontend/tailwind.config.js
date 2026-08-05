@@ -1,7 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 
 /* Every colour is a CSS variable holding bare RGB channels ("10 14 20"), so the
-   whole palette can be swapped by flipping one attribute on <html> — see
+   whole palette can be swapped by flipping one attribute on <html>; see
    index.css. The `<alpha-value>` placeholder is what keeps Tailwind's opacity
    modifiers (bg-critical/15, text-text/90) working through the indirection. */
 const c = (name) => `rgb(var(${name}) / <alpha-value>)`;

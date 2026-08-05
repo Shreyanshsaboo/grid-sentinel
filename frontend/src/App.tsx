@@ -1,8 +1,8 @@
-/** Grid Sentinel — operator console.
+/** Grid Sentinel, the operator console.
  *
  * Three columns, fixed: the feed on the left, the map in the middle, the
  * selected incident on the right. Nothing moves position as data arrives, which
- * matters more than it sounds at 2 a.m. — an operator learns where things are
+ * matters more than it sounds at 2 a.m.: an operator learns where things are
  * and should not have to re-find them because a ticket resolved itself.
  *
  * The header carries the only two numbers that belong above everything else:
@@ -40,7 +40,7 @@ export default function App() {
   const [transport, setTransport] = useState("connecting");
   const [tab, setTab] = useState<Tab>("incidents");
   const [showClosed, setShowClosed] = useState(false);
-  // The right rail is 420px of screen the operator sometimes wants back — when
+  // The right rail is 420px of screen the operator sometimes wants back: when
   // nothing is selected, or when they are reading the map and not the ticket.
   // Collapsing is manual and sticky: it never re-opens on its own, only when a
   // ticket is opened, because a panel that reappears by itself is worse than
@@ -55,7 +55,7 @@ export default function App() {
 
   /** Put the console back to "nothing selected": no ticket, no geometry on the
    *  map, and the rail folded away. Nothing is selected, so there is nothing for
-   *  420px of screen to say — the map gets the width back until the operator
+   *  420px of screen to say, so the map gets the width back until the operator
    *  opens a ticket or asks for the panel again. */
   const clearSelection = useCallback(() => {
     setSelectedId(null);
@@ -78,8 +78,8 @@ export default function App() {
         setDetail(await api.incident(id));
         return;
       }
-      // The ticket left the feed. If it is finished — cancelled, or closed with
-      // the poles lit again — there is nothing left to dispatch against, so the
+      // The ticket left the feed. If it is finished (cancelled, or closed with
+      // the poles lit again) there is nothing left to dispatch against, so the
       // console lets go of it: the panel and its geometry on the map both go.
       // (A ticket that merely fell out of the filter is still shown.)
       try {
@@ -120,7 +120,7 @@ export default function App() {
    *
    *  Deliberately does *not* switch the left rail back to the incident feed.
    *  The detail panel is its own column, so selecting from the map or from the
-   *  simulator board costs the operator nothing — whereas forcing the tab back
+   *  simulator board costs the operator nothing, whereas forcing the tab back
    *  threw away whatever they were in the middle of doing. */
   const select = useCallback(async (id: string) => {
     setSelectedId(id);
@@ -193,7 +193,7 @@ export default function App() {
             title={
               transport === "live"
                 ? "WebSocket connected"
-                : "WebSocket unavailable — polling every 4s instead"
+                : "WebSocket unavailable, polling every 4s instead"
             }
           >
             <span
@@ -380,7 +380,7 @@ function EmptyDetail({ health, onCollapse }: { health: Health | null; onCollapse
         </div>
         <p className="mt-1 text-[12px] leading-relaxed text-dim">
           Pick an incident from the feed, or open the <b>Simulator</b> tab and break something. The
-          detection side does not know what you injected — it sees only the telemetry the devices
+          detection side does not know what you injected; it sees only the telemetry the devices
           would really have sent.
         </p>
       </div>
@@ -398,7 +398,7 @@ function EmptyDetail({ health, onCollapse }: { health: Health | null; onCollapse
           <Row k="Detection pass" v={`${health.detection.last_pass_ms} ms (max ${health.detection.max_pass_ms})`} />
           <Row
             k="Detect latency p95"
-            v={health.incidents.detect_latency_p95_s ? `${health.incidents.detect_latency_p95_s}s` : "—"}
+            v={health.incidents.detect_latency_p95_s ? `${health.incidents.detect_latency_p95_s}s` : "-"}
           />
           <Row k="Messages archived" v={`${(health.ingest.archived ?? 0).toLocaleString()}`} />
           <Row k="Filtered as duplicate" v={`${health.ingest.filter_duplicate ?? 0}`} />

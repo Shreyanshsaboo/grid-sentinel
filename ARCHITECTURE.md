@@ -5,7 +5,7 @@ How a dying gasp from a pole becomes a crew standing at the right span.
 - [Data flow](#data-flow)
 - [Ingest](#ingest)
 - [Storage and the internal model](#storage-and-the-internal-model)
-- [The missing topology — the central problem](#the-missing-topology--the-central-problem)
+- [The missing topology: the central problem](#the-missing-topology-the-central-problem)
 - [The localization algorithm](#the-localization-algorithm)
 - [Noise handling and the false-positive story](#noise-handling-and-the-false-positive-story)
 - [Ticket lifecycle and restoration](#ticket-lifecycle-and-restoration)
@@ -25,15 +25,15 @@ flowchart TB
         DEV["34,900 pole devices<br/>heartbeat / power_lost / boot / power_restored"]
     end
 
-    subgraph ingestbox["Ingest — never blocks"]
+    subgraph ingestbox["Ingest: never blocks"]
         HTTP["POST /api/v1/telemetry(/batch)<br/>FastAPI"]
         FILTER["Filters<br/>seq dedupe · out-of-order · 6h stale retry · clock skew"]
-        STATE[("Pole state — in memory<br/>live / dark / silent / no_device")]
+        STATE[("Pole state, in memory<br/>live / dark / silent / no_device")]
         Q["Bounded queue"]
         WRITER["Batch writer<br/>1,000 rows or 250 ms"]
     end
 
-    subgraph engine["Detection engine — every 3 s, dirty transformers only"]
+    subgraph engine["Detection engine: every 3 s, dirty transformers only"]
         LOC["Localizer<br/>constraint propagation → LCA → likelihood corridor"]
         SUP["Suppression<br/>scheduled outages · dead sensors · debounce"]
         INC["Incident manager<br/>match · raise · verify · close"]
@@ -43,7 +43,7 @@ flowchart TB
         DB[("telemetry · incidents · incident_events<br/>suppressed_events · device_alerts<br/>scheduled_outages · topology_observations")]
     end
 
-    subgraph model["Network model — built once at boot"]
+    subgraph model["Network model: built once at boot"]
         TOPO["Radial forest<br/>40% surveyed · 60% inferred from geometry"]
     end
 
@@ -118,8 +118,8 @@ messages must land on one partition.
 
 ## Storage and the internal model
 
-**Schema** (`backend/app/models.py`). Portable types only — `JSON` not `JSONB`,
-no arrays, no server-side defaults — so the same schema runs on Postgres under
+**Schema** (`backend/app/models.py`). Portable types only, `JSON` not `JSONB`,
+no arrays, no server-side defaults, so the same schema runs on Postgres under
 `docker compose` and on SQLite in a single-container deploy.
 
 | Table | Holds | Why it exists |
@@ -130,7 +130,7 @@ no arrays, no server-side defaults — so the same schema runs on Postgres under
 | `suppressed_events` | Dark regions we deliberately did **not** ticket, with a sentence explaining the decision | The false-positive story, made inspectable. "We suppressed it" and "we never noticed" must not look the same |
 | `device_alerts` | Poles whose device we believe is broken while the line is fine | Kept out of the incident feed on purpose |
 | `scheduled_outages` | Mirror of the department's feed, plus whether telemetry ever confirmed the window | The feed is a claim; `confirmed_by_telemetry` is the evidence |
-| `topology_observations` | Dark set and live set from each resolved outage on an un-surveyed transformer | Free survey data — see below |
+| `topology_observations` | Dark set and live set from each resolved outage on an un-surveyed transformer | Free survey data, see below |
 | `pole_state` | Periodic snapshot of in-memory liveness | So a restart is not blind |
 
 **The network model is not in the database.** It is a radial forest built once
@@ -144,19 +144,19 @@ edge_conf, edge_source                   # per edge: how sure, and where it came
 ```
 
 **Why a forest of dicts and not a graph database or a recursive CTE.** The
-access pattern is one query — "everything downstream of this pole" — run
+access pattern is one query, "everything downstream of this pole", run
 thousands of times per detection pass. As adjacency dicts that is a stack walk
 over 5,641 nodes and takes microseconds. As a recursive CTE it is a round trip
 per hypothesis, and the detection loop would spend its whole budget in the
 database. The forest is rebuilt from CSV in **0.12 s**, so there is no
 persistence problem to solve: on restart we rebuild rather than reload.
 
-The one thing that *is* persisted about topology is what we **learned** — see
+The one thing that *is* persisted about topology is what we **learned**. See
 the next section.
 
 ---
 
-## The missing topology — the central problem
+## The missing topology: the central problem
 
 `parent_pole_id` and `seq_on_line` are present for ~40% of transformers and
 blank for the rest. Localization needs an edge to blame and an edge needs a
@@ -170,7 +170,7 @@ transformer with a **directional Prim**. The cost of hanging pole *v* off pole
 
 ```
 cost(u → v) = d(u,v)
-            × (1 + 2.2 · (1 − cos θ))       θ = turn angle vs. how the line entered u
+            × (1 + 2.2 · (1 - cos θ))       θ = turn angle vs. how the line entered u
             × 1.55  if u already has a child        (branching is rare)
             × 1.35  if v is closer to the transformer than u
             × learned discount / hard constraint    (see 3)
@@ -178,7 +178,7 @@ cost(u → v) = d(u,v)
 
 A plain Euclidean MST does badly here: at a street corner, or where two parallel
 streets pass within 25 m, it jumps the tree to the wrong street. The turn term
-is what stops it — a real LT line entering a pole leaves it in nearly the same
+is what stops it: a real LT line entering a pole leaves it in nearly the same
 direction. The branching term stops a starburst near the transformer.
 
 Complexity: k-nearest-neighbour candidates from a uniform spatial grid, then a
@@ -194,13 +194,13 @@ the subdivision: **0.12 s**.
 | Parent exactly right, or off by one pole along the true line | **75.8%** |
 | Attached to a different branch entirely | **20.3%** |
 | Median error of the span midpoint we would report | **0.0 m** (p90 24.2 m) |
-| Surveyed transformers, same test | 100.0% — the sanity check that the harness measures what it claims |
+| Surveyed transformers, same test | 100.0%, the sanity check that the harness measures what it claims |
 | Where it goes wrong | Two branches of the same transformer running down opposite sides of one road; and the pole where a spur leaves the main run, which is routinely attached one pole early or late |
 
 Edge confidence orders the errors correctly but weakly: split into equal thirds
 by `edge_conf`, the lowest third is 69.7% exact and the highest 77.3%. The score
 is a margin-over-runner-up that lands almost entirely between 0.45 and 0.55, so
-it separates less than I would like — reported rather than tuned away.
+it separates less than I would like, and it is reported rather than tuned away.
 
 72.4% sounds bad for a wiring diagram. It is much better than that for
 *localization*, because the errors are local: a pole attached to its true
@@ -232,7 +232,7 @@ live set *L* are recorded. Two facts fall out, and the first is not a heuristic:
 2. Poles that repeatedly go dark together are probably on the same branch. This
    is a hint and only discounts edge cost.
 
-A subdivision with 12–18 outages a day accumulates constraints quickly, and the
+A subdivision with 12 to 18 outages a day accumulates constraints quickly, and the
 tree improves without anyone visiting a pole. `test_an_outage_teaches_the_system_about_the_wiring`
 pins this down.
 
@@ -242,8 +242,8 @@ The department should walk the 60% and record `parent_pole_id`. It is one
 field, collectable by the same lineman who is already at the pole, on a phone.
 At ~70 poles per transformer and ~250 un-surveyed transformers in this
 subdivision, that is ~17,500 rows. The measured value of doing it is the gap
-between the two columns below. We do not need the survey to ship, and we say so
-— but the gap is the number to put in front of whoever funds it.
+between the two columns below. We do not need the survey to ship, and we say so,
+but the gap is the number to put in front of whoever funds it.
 
 ### What the system does in the 40% case versus the 60% case
 
@@ -263,7 +263,7 @@ Measured end-to-end over **400 injected faults**, 200 in each column
 | What the operator is told | "the span between P-024430 and P-024431" | "somewhere in this 105 m corridor; the pole IDs may be off by one" |
 
 Transformer faults are identified as transformer faults **94.0%** of the time
-(50 trials) and feeder faults as feeder faults **100%** (20 trials) — the coarse
+(50 trials) and feeder faults as feeder faults **100%** (20 trials). The coarse
 cases are the easy ones, which is the right way round.
 
 The confidence numbers track the accuracy numbers (0.797 vs 79.4%; 0.615 vs
@@ -302,12 +302,12 @@ also be dark, and each had its own ~70% chance to gasp. Their collective silence
 is evidence against the higher cut:
 
 ```
-L(cut is above u)             ∏  (1 − g_p)      over monitored poles p in
+L(cut is above u)             ∏  (1 - g_p)      over monitored poles p in
 ───────────────────────  =                      subtree(u) \ subtree(v)
 L(cut is at u → v)
 ```
 
-where `g_p` is that pole's gasp probability — **0** for a pole with no device,
+where `g_p` is that pole's gasp probability: **0** for a pole with no device,
 **0** for firmware 1.2.x, **0** for a device that was already silent before the
 outage (a dead modem cannot report, so its silence carries no information), and
 0.70 otherwise. One silent monitored pole leaves the higher cut 30% as likely;
@@ -316,7 +316,7 @@ three leave it 3%.
 Getting `g_p = 0` right for dead and device-less poles is what lets the corridor
 extend freely through unmonitored poles while refusing to extend through poles
 that *should* have spoken. That is the answer to "a pole with no device is on the
-fault boundary. Now what?" — the corridor grows to cover it, and we report a
+fault boundary. Now what?" The corridor grows to cover it, and we report a
 stretch of line with its length in metres instead of a point we cannot justify.
 
 ### The steps, per transformer
@@ -325,7 +325,7 @@ stretch of line with its length in metres instead of a point we cannot justify.
    live = reported energized **after** the outage began (with a 10 s margin: a
    heartbeat sent a second before the wire snapped is still in flight when the
    first gasp lands, and counting it as proof of light puts the boundary in the
-   wrong place — this was a real bug, see DECISIONS.md). Everything else:
+   wrong place; this was a real bug, see DECISIONS.md). Everything else:
    unknown.
 
 2. **Constraint propagation**, both rules exact on a radial line:
@@ -340,7 +340,7 @@ stretch of line with its length in metres instead of a point we cannot justify.
 
 4. **Clustering into incidents.** Union-find over the gasping poles using tree
    connectivity always, plus geometric adjacency (55 m) **only where the
-   topology was inferred** — on a surveyed transformer the tree is the truth and
+   topology was inferred**. On a surveyed transformer the tree is the truth and
    merging by distance would destroy real detail. Both gated on the dark onsets
    being within 10 minutes of each other.
 
@@ -354,7 +354,7 @@ stretch of line with its length in metres instead of a point we cannot justify.
 
 6. **Escalation.** A cluster covering a whole transformer with no live pole
    under it is a **transformer fault** (span-level precision there would be
-   false precision — the transformer or its HT fuse is the simpler explanation).
+   false precision, the transformer or its HT fuse is the simpler explanation).
    Three or more transformer faults on one feeder within 180 s, covering ≥60% of
    its transformers, collapse into one **feeder fault** and the child tickets are
    absorbed.
@@ -362,7 +362,7 @@ stretch of line with its length in metres instead of a point we cannot justify.
 **Complexity:** O(P) per transformer touched, plus O(P·k) for the geometric
 clustering pass on inferred transformers. Only transformers whose poles changed
 state are re-evaluated, with a full sweep every fifth pass to catch
-time-based transitions. Measured: **0.08–0.4 ms** for a typical pass, **46 ms**
+time-based transitions. Measured: **0.08 to 0.4 ms** for a typical pass, **46 ms**
 worst case (a full sweep during a feeder outage).
 
 ### Confidence
@@ -375,7 +375,7 @@ P(primary span) = 1 / (1 + Σ relative likelihood of the alternatives)
 
 multiplied by factors for topology provenance, dark-region coherence,
 corroboration and any detected contradiction. **Every factor carries the
-sentence shown to the operator** — a score nobody can interrogate gets ignored.
+sentence shown to the operator**, because a score nobody can interrogate gets ignored.
 
 Confidence is calibrated against the claim we actually make on screen:
 *the fault is within one span of the point you are being sent to.* Aggregate
@@ -385,22 +385,22 @@ inferred). Per band, measured over the same 400 faults:
 | Band | Surveyed | Inferred |
 |---|---|---|
 | high (≥ 0.72) | 82.4% correct (n=142) | 75.0% (n=16) |
-| medium (0.50–0.72) | 72.7% (n=33) | 68.0% (n=147) |
+| medium (0.50 to 0.72) | 72.7% (n=33) | 68.0% (n=147) |
 | low (< 0.50) | 40.0% (n=5) | 44.4% (n=18) |
 
 The bands order correctly and the low band is genuinely bad, which is what a low
 band is for. They are not sharply separated in the middle, and the high band is
-nearly empty on inferred topology — you cannot be very sure about a line whose
+nearly empty on inferred topology: you cannot be very sure about a line whose
 wiring you guessed. Documented rather than tuned away; see DECISIONS.md.
 
 ### Known failure cases
 
 | Case | What happens | Frequency |
 |---|---|---|
-| Every monitored pole in the dark region fails to gasp | Nothing detected until missed heartbeats accrue (~30 min). Only a firmware fleet upgrade fixes this properly. | ~2–3% of injected faults |
+| Every monitored pole in the dark region fails to gasp | Nothing detected until missed heartbeats accrue (~30 min). Only a firmware fleet upgrade fixes this properly. | ~2 to 3% of injected faults |
 | Several consecutive boundary poles fail to gasp | The corridor is truncated by τ and the primary span lands one or more poles low. | Included in the 79.4% / 66.3% above |
 | Inferred topology attaches a spur to the wrong pole | Corridor still contains the true span 67% of the time; the primary can be one pole off. | The 60% case |
-| Two faults on one transformer, simultaneous **and** within 55 m | Merged into one incident. Deliberate, and the frequency is *not* measured — see DECISIONS.md #15. | Rare |
+| Two faults on one transformer, simultaneous **and** within 55 m | Merged into one incident. Deliberate, and the frequency is *not* measured; see DECISIONS.md #15. | Rare |
 | A pole's lamp circuit fails and it is a leaf | Indistinguishable from the final span snapping. Reported as a low-confidence single-pole incident rather than swallowed. | Documented in the UI |
 
 ---
@@ -418,11 +418,11 @@ else does. Line fault, or its own lamp circuit? The two hypotheses make
 different predictions about the poles below it, and the likelihood ratio decides:
 
 ```
-L(line fault) / L(lamp circuit) = ∏ (1 − g_p)   over monitored poles downstream
+L(line fault) / L(lamp circuit) = ∏ (1 - g_p)   over monitored poles downstream
 ```
 
 Two silent monitored poles below leave a line fault 9% as likely as a failed
-lamp circuit. Measured: **100% of lamp-circuit failures suppressed** — 94%
+lamp circuit. Measured: **100% of lamp-circuit failures suppressed**, 94%
 immediately from this ratio, the rest after the hold below. When a pole below
 does heartbeat, that is *proof*, and the pole becomes a device alert.
 
@@ -431,20 +431,20 @@ does heartbeat, that is *proof*, and the pole becomes a device alert.
 | Situation | Wait | Why |
 |---|---|---|
 | ≥25 poles dark | 12 s | Nothing benign darkens 25 poles at once |
-| 2–24 poles | 40 s | Long enough to ride out an auto-recloser operation |
+| 2 to 24 poles | 40 s | Long enough to ride out an auto-recloser operation |
 | 1 pole, nothing downstream | 40 s | Nothing more will ever arrive to help |
-| **1 pole, monitored poles downstream** | **15 min** | The discriminating evidence — a heartbeat from below proving the line is fine — only arrives on the heartbeat interval. Waiting is what makes it decidable. |
+| **1 pole, monitored poles downstream** | **15 min** | The discriminating evidence, a heartbeat from below proving the line is fine, only arrives on the heartbeat interval. Waiting is what makes it decidable. |
 
 A single-pole outage therefore has a 15-minute detection latency instead of 40
 seconds. For ~4 households, that is the right trade.
 
 **4. Scheduled outages: consumed, not trusted.** The brief is explicit that ~1
 in 10 shutdowns is cancelled without the feed being updated and that windows
-overrun by 20–40 minutes. So:
+overrun by 20 to 40 minutes. So:
 
 - **Scope must match.** A published shutdown of transformer D-0112 darkens *all*
   of D-0112. If 14 of its 78 poles go dark during that window, that is not the
-  planned work — that is a snapped wire that picked a bad afternoon, and it gets
+  planned work. That is a snapped wire that picked a bad afternoon, and it gets
   a ticket. Suppressing on the time window alone would blind the control room
   for two and a half hours at a stretch.
 - **The feed is not evidence that anything happened.** A window is only marked
@@ -472,7 +472,7 @@ detected → acknowledged → crew_assigned → resolved → verified → closed
 **monitored poles in the dark region that have reported energized on their own
 radio since the incident was detected**. At ≥85%, held for 30 s (a flapping
 recloser can put poles back for a few seconds), the ticket verifies and closes
-itself — with an audit line saying whether a crew had claimed it or not.
+itself, with an audit line saying whether a crew had claimed it or not.
 
 **A lineman who marks a ticket resolved while the poles are still dark gets it
 back.** The status moves to `resolved`, `restoration_disputed` is set, and the
@@ -488,8 +488,8 @@ that is the point. Tests: `test_a_crew_marking_it_fixed_while_the_poles_are_dark
 
 Evidence keeps arriving after a ticket exists. Each pass re-localizes and matches
 its hypotheses against open tickets by signature first, then by overlap of the
-affected pole set (Jaccard ≥ 0.30). A matched ticket is **updated** — span,
-corridor, confidence and impact all improve as the picture fills in — rather
+affected pole set (Jaccard ≥ 0.30). A matched ticket is **updated**, with span,
+corridor, confidence and impact all improving as the picture fills in, rather
 than a second ticket being raised for the same wire.
 
 ---
@@ -508,7 +508,7 @@ generated from the route signatures and Pydantic models, not hand-maintained.
 | `POST` | `/api/v1/incidents/{id}/transition` | `{to, actor, crew_id?, note?}`. Rejects illegal transitions with 409. |
 | `POST` | `/api/v1/incidents/{id}/close` | 409 unless telemetry has verified restoration. |
 | `POST` | `/api/v1/incidents/{id}/brief` | Crew field brief. `?refresh=true` to regenerate. |
-| `POST` | `/api/v1/incidents/{id}/ask` | `{question}` — answered only from that incident's record. |
+| `POST` | `/api/v1/incidents/{id}/ask` | `{question}`, answered only from that incident's record. |
 | `GET` | `/api/v1/network/summary` | Counts, topology provenance, live pole-state histogram. |
 | `GET` | `/api/v1/network/transformers` | Transformer layer for the map, with dark-pole counts. |
 | `GET` | `/api/v1/network/dt/{id}` | One transformer's poles and spans, with per-edge provenance. |
@@ -527,7 +527,7 @@ generated from the route signatures and Pydantic models, not hand-maintained.
 | `POST` | `/api/v1/sim/reset` | Repair everything, revive every device. |
 
 **Realtime.** The WebSocket carries hints (`{"type": "incident_updated", ...}`),
-never state — the client re-reads REST on every push. That is what makes the
+never state. The client re-reads REST on every push. That is what makes the
 socket optional: if a host's proxy refuses the upgrade, the console falls back
 to polling every 4 s and nothing else changes. The header shows which transport
 is live. This is a deliberate response to the brief's warning that WebSockets
@@ -544,14 +544,14 @@ behind a proxy are a classic deployment failure.
    do next.
 2. **The incident feed**, sorted by *(restoration disputed → severity → age)*.
    Deliberately **not** newest-first: during a storm the newest ticket is rarely
-   the one that matters most. The row shows only what decides "do I open this?"
-   — what broke, how many households, how confident, how long it has been
+   the one that matters most. The row shows only what decides "do I open this?":
+   what broke, how many households, how confident, how long it has been
    sitting.
 3. **The detail panel leads with coordinates in monospace, a copy button, and a
    maps link.** A lineman is on the phone waiting for exactly that string.
 4. **Confidence is never a bare number.** Each factor is written out as a
    sentence. `82%` alone is noise; *"5 spans are consistent with the reports
-   because the poles between them have no working device — search the 175 m
+   because the poles between them have no working device, search the 175 m
    corridor"* is an instruction.
 
 **What is deliberately not on screen:**
@@ -574,7 +574,7 @@ on a badly calibrated control-room monitor.
 
 **The decision I expect to be wrong:** the fixed three-column layout. It is
 excellent on a control-room monitor and cramped below ~1400 px. I optimised for
-the stated environment — a desk at 2 a.m. — over the laptop a reviewer will
+the stated environment, a desk at 2 a.m., over the laptop a reviewer will
 actually open it on. If real operators turn out to work from laptops, the map
 should collapse to a strip and the detail panel should become a drawer.
 
@@ -601,8 +601,8 @@ in the brief is computed before the model is called and passed in as data.**
 
 Between the system and the human at the other end of the radio. The incident
 record has about thirty fields. What has to leave the control room is four lines
-a lineman on a two-wheeler at 2 a.m. can act on — *where to go, what to take,
-what to check first, what we are unsure of* — and in Karnataka those four lines
+a lineman on a two-wheeler at 2 a.m. can act on (*where to go, what to take,
+what to check first, what we are unsure of*), and in Karnataka those four lines
 are read in **Kannada** while the operator works in English.
 
 Compressing structured evidence into role-appropriate instructions and rendering
@@ -612,7 +612,7 @@ it cannot decide that a 140 m corridor on an inferred line means *"start at the
 pole nearest the transformer and walk out"*, or that an 11 m steel pole needs a
 different kit than a blown DT fuse.
 
-The same endpoint backs a grounded **Q&A box** — the operator asks a question in
+The same endpoint backs a grounded **Q&A box**: the operator asks a question in
 English and it is answered from that incident's record only.
 
 ### What keeps it honest
@@ -621,7 +621,7 @@ English and it is answered from that incident's record only.
    response is a valid brief or it is not used.
 2. **A grounding check.** Every asset ID and PIN code in the output must appear
    in the payload we sent. If the model invents one, the entire response is
-   discarded and the template renders instead — a hallucinated pole ID in a
+   discarded and the template renders instead. A hallucinated pole ID in a
    dispatch instruction is the failure that would end this feature's life in
    production, so it is checked rather than hoped for. The rejection is counted
    on `/api/v1/health`. It checks *identifiers*, not arithmetic: a fabricated
@@ -631,7 +631,7 @@ English and it is answered from that incident's record only.
    language whenever the key is missing, the model is slow, the response fails
    validation, or the request is refused. The console labels which one the
    operator is reading. **The deployed demo has no key by default, so this is
-   what a reviewer sees** — it is a first-class output, not an error state.
+   what a reviewer sees**: it is a first-class output, not an error state.
 5. **Never on the critical path.** Detection, ticketing and restoration
    verification all complete without it. The brief is generated after the ticket
    exists and its absence degrades nothing.
@@ -659,14 +659,14 @@ latency and cost are shown in the console under each brief.
 | Timeout (12 s) / network / 5xx | Template brief, with the reason shown. |
 | Refusal | Template brief. |
 | Invents an asset ID | Response discarded, template brief, reason names the invented IDs. |
-| Model is subtly wrong but grounded | This is the residual risk. Mitigated by the model having no numeric authority — it cannot move the span, the coordinates or the confidence, because those are rendered from the record on the same screen. |
+| Model is subtly wrong but grounded | This is the residual risk. Mitigated by the model having no numeric authority; it cannot move the span, the coordinates or the confidence, because those are rendered from the record on the same screen. |
 
 ---
 
 ## Measured performance
 
-`python scripts/measure.py --base-url http://localhost:8010 --trials 10
---sustained-seconds 25` — run against the Docker stack on an M-series laptop
+`python scripts/measure.py --base-url http://localhost:8000 --trials 10
+--sustained-seconds 25`, run against the Docker stack on an M-series laptop
 (4 CPU / 8 GB allocated to Docker). Raw output, including every trial, is
 committed at [`docs/measurements.json`](docs/measurements.json). These are the
 numbers from that file and nothing else.
@@ -684,7 +684,7 @@ at 14.9 s (large dark regions, 12 s hold) and the rest sit just above the 40 s
 hold. The localizer's own contribution is the `last_pass_ms: 0.13` in the same
 file.
 
-Localization quality on those ten live trials — a small sample next to the 400
+Localization quality on those ten live trials, a small sample next to the 400
 in `eval_localization.py`, but measured end-to-end through HTTP rather than
 in-process: **8 of 10** put the true span inside the reported corridor, **4 of
 10** named it exactly. The two misses were both on inferred topology.
@@ -694,9 +694,9 @@ Three caveats I would rather state than have found:
 - **The run raised 12 tickets for 10 injected faults.** Both extras came from
   transient dark regions left by simulator messages still in flight across a
   `sim/reset` boundary, and both self-verified and closed within ~40 s of being
-  raised. The system behaved correctly on the telemetry it was handed — three
-  poles reported loss of supply and nothing contradicted them for 40 seconds —
-  but it is an artefact of injecting faults back-to-back, not something a real
+  raised. The system behaved correctly on the telemetry it was handed: three
+  poles reported loss of supply and nothing contradicted them for 40 seconds.
+  But it is an artefact of injecting faults back-to-back, not something a real
   network produces, and I would rather show the count than quietly filter it.
 
 - **The throughput number is not the bottleneck it looks like.** It is measured
@@ -704,7 +704,7 @@ Three caveats I would rather state than have found:
   writer batching to a local Postgres. The real ceiling in production is the
   broker and the database, not this process.
 - **Detection latency is dominated by the debounce, not the algorithm.** The
-  localizer runs in well under a millisecond; the wait is the deliberate 12–40 s
+  localizer runs in well under a millisecond; the wait is the deliberate 12 to 40 s
   hold. That is a product decision, not a performance limit.
 
 ---
@@ -721,9 +721,9 @@ subdivision-shaped assumptions.
 1. **One process holds all pole state in memory.** That is the hard limit. 38,400
    poles is comfortable; 1.15M across thirty subdivisions is not, and a second
    uvicorn worker would hold a second, divergent copy. This is why the container
-   runs **one worker on purpose**. The fix is to shard by subdivision — pole
+   runs **one worker on purpose**. The fix is to shard by subdivision (pole
    state is already partitioned by transformer, and a transformer never spans
-   two subdivisions — with a consistent-hash router in front. That is a
+   two subdivisions) with a consistent-hash router in front. That is a
    deployment change, not a rewrite.
 2. **The process-local ingest queue.** Replace with Kafka partitioned on
    `pole_id`. Everything from `StateStore.apply` inwards is untouched.
@@ -732,7 +732,7 @@ subdivision-shaped assumptions.
    pruning hook is already there but it is a placeholder.
 4. **The WebSocket hub.** In-process. Thirty subdivisions means Redis pub/sub or
    a dedicated fan-out service.
-5. **Topology inference at boot.** 0.12 s for 5,641 poles is ~25 s for 1.15M —
+5. **Topology inference at boot.** 0.12 s for 5,641 poles is ~25 s for 1.15M:
    fine at boot, wrong to do on every deploy of every shard. It should become a
    job that writes the forest to a table and is invalidated by asset changes or
    new outage observations.
