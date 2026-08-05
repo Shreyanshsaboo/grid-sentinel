@@ -2,10 +2,10 @@
 
 **Live demo:** <https://grid-sentinel-as2f.onrender.com/>
 · **Repository:** <https://github.com/Shreyanshsaboo/grid-sentinel>
-· **Demo video (5 min):** <https://drive.google.com/drive/folders/1dgA1XUa5K_S4kLbxXViplDjII1QI9FkC?usp=sharing>
+· **Demo video (5 min):** <https://drive.google.com/file/d/1Ac9fNDYC-wlom3QMAYT0ekEvguPzuiTK/view?usp=sharing>
 
-> The free tier sleeps after inactivity. The first request takes **40 to 60
-> seconds** to wake it. It is not broken; wait, then reload. The video is there
+> The free tier sleeps after inactivity. The first request takes **40–60
+> seconds** to wake it. It is not broken — wait, then reload. The video is there
 > for exactly this reason.
 
 Fault localization and outage ticketing for a distribution board whose pole
@@ -16,7 +16,7 @@ From pole-by-pole liveness and pole-by-pole GPS, Grid Sentinel works out **which
 span of low-tension wire broke**, groups every dark pole behind that break into
 **one ticket** with coordinates and a PIN code, refuses to raise tickets for dead
 modems and planned load shedding, and closes the ticket only when the telemetry
-says the lights are back on, not when someone clicks a button.
+says the lights are back on — not when someone clicks a button.
 
 The control room's problem was a two-hour hunt for the break. This turns it into
 a coordinate, in under a minute.
@@ -31,8 +31,8 @@ docker compose up
 ```
 
 Then open **<http://localhost:8000>**. Nothing else to install, no migration
-step, no seed command: the container builds the console, brings up Postgres and
-seeds a 5,641-pole synthetic network on boot. First build takes 2 to 4 minutes.
+step, no seed command — the container builds the console, brings up Postgres and
+seeds a 5,641-pole synthetic network on boot. First build takes 2–4 minutes.
 
 If something already owns port 8000: `HOST_PORT=8080 docker compose up`.
 
@@ -46,12 +46,12 @@ press *"skip the wait"*.
 
 A card appears at the top of that tab showing three things side by side:
 
-- **what was really broken.** The span, the poles that truly went dark, and how
+- **what was really broken** — the span, the poles that truly went dark, and how
   many dying gasps actually made it out of the fleet. Only the simulator knows
   this; it reads a ground-truth wiring file the detector never touches.
-- **what the system concluded.** The ticket id, the span it named, its
+- **what the system concluded** — the ticket id, the span it named, its
   confidence, and how long it took to get there, from telemetry alone.
-- **how far apart those two are.** `exact span`, `inside corridor`, or
+- **how far apart those two are** — `exact span`, `inside corridor`, or
   `off target`, with the distance in metres a crew would actually walk.
 
 Press *Repair this fault* on the card and watch the same ticket verify itself
@@ -61,11 +61,11 @@ sequence.
 **"skip the wait"** exists because two waits in this pipeline are deliberate: a
 dark region has to persist before it becomes a ticket, and restoration has to
 hold before it is believed. The button ages those two clocks and delivers the
-telemetry already in flight. It moves clocks, never evidence; nothing is
+telemetry already in flight. It moves clocks, never evidence — nothing is
 asserted that the devices were not about to send anyway. Ignore it and wait out
 the real 40 seconds if you would rather; the result is identical.
 
-Everything in this section works identically on the live demo. The Simulator
+Everything in this section works identically on the live demo — the Simulator
 tab is there and nothing is disabled in the deployed build.
 
 The live demo is a single shared instance. If you arrive and the board already
@@ -73,7 +73,7 @@ has open tickets, a previous reviewer was there before you: press **Reset** in
 the Simulator tab to repair every fault, revive every modem and start from a
 quiet network.
 
-Or drive it from a shell. Set `BASE` once and every line below works against
+Or drive it from a shell — set `BASE` once and every line below works against
 either the container or the deployed URL:
 
 ```bash
@@ -96,7 +96,7 @@ curl -sX POST $BASE/api/v1/sim/reset              # back to a quiet network
 ```
 
 Repairing one fault closes one ticket. *"Repair everything"* is a separate,
-clearly-marked button that clears the whole board at once; use the per-fault
+clearly-marked button that clears the whole board at once — use the per-fault
 button when you want to work a single outage while others stay open.
 
 **Or run the whole acceptance checklist at once:**
@@ -105,10 +105,10 @@ button when you want to work a single outage while others stay open.
 pip install httpx && python3 scripts/demo.py --base-url $BASE
 ```
 
-That drives every scenario the assignment's self-check asks for: one span fault,
+That drives every scenario the assignment's self-check asks for — one span fault,
 three simultaneous faults, a dead modem, a scheduled outage, an auto-verified
-repair, and a crew who claims a fix while the poles are still dark. It prints
-PASS/FAIL for each and takes 4 to 6 minutes, most of it deliberate waiting.
+repair, and a crew who claims a fix while the poles are still dark — and prints
+PASS/FAIL for each. It takes 4–6 minutes, most of it deliberate waiting.
 
 ## What it does, and what it measures about itself
 
@@ -130,7 +130,7 @@ Every trial behind the four performance rows is in
 [`docs/measurements.json`](docs/measurements.json), including the two extra
 tickets that run produced and why.
 
-**Where the 45.5 s does not hold.** Sub-minute detection rides on *dying gasps*,
+**Where the 45.5 s does not hold.** Sub-minute detection rides on *dying gasps* —
 the one message a pole gets out as its supply collapses. A capable device manages
 one ~70% of the time, and roughly 12% of the fleet cannot send one at all
 (firmware 1.2.x, or a modem already dead), so about three in five poles are heard
@@ -139,11 +139,11 @@ the region is only confirmed dark at the next heartbeat, so it can take several
 minutes to ticket. `measure.py` reports the p95 of ten controlled trials;
 `/api/v1/health` on the live instance reports a lifetime p95 over every ticket it
 has ever raised, stragglers included, so expect that number to read higher. The
-floor is the fleet's physics, not the detector, and beating it by ticketing on a
+floor is the fleet's physics, not the detector — and beating it by ticketing on a
 single unconfirmed gasp is the false-positive trade I chose not to make.
 
 The interesting half of the problem is that **60% of transformers have no
-recorded pole ordering**: the department never digitised which pole feeds which.
+recorded pole ordering** — the department never digitised which pole feeds which.
 Grid Sentinel infers the tree from geometry, tells the operator when it is
 looking at an inferred answer, reports a *search corridor in metres* instead of a
 false-precision pole ID, and learns real wiring constraints from every outage it
@@ -155,7 +155,7 @@ resolves. That is [the centre of ARCHITECTURE.md](ARCHITECTURE.md#the-missing-to
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The technical heart. Data flow diagram, ingest, schema, **the localization algorithm in enough detail to reimplement**, noise handling, the API table, UI reasoning, the AI feature, measured performance, and how this scales to thirty subdivisions. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Run it, deploy it, every environment variable, and a troubleshooting section listing the failures I actually hit. |
-| [DECISIONS.md](DECISIONS.md) | Every meaningful decision, what I rejected, and my assumptions, plus what I know is fragile and what I would do with two more weeks. |
+| [DECISIONS.md](DECISIONS.md) | Every meaningful decision, what I rejected, and my assumptions — plus what I know is fragile and what I would do with two more weeks. |
 | [AI-WORKFLOW.md](AI-WORKFLOW.md) | Which AI tools, what I delegated versus wrote, four cases where the AI was confidently wrong and how I caught it, and my best prompts. |
 
 ## Repository layout
@@ -196,7 +196,7 @@ Full local-without-Docker instructions are in
 ## Two things worth knowing before you review
 
 **No LLM is anywhere near the localization.** Finding the fault is a graph walk
-and a likelihood ratio: deterministic, sub-millisecond, free, and explainable
+and a likelihood ratio — deterministic, sub-millisecond, free, and explainable
 line by line to an operator who does not trust it yet. The model writes the
 crew's field brief in English and Kannada from numbers that are already computed,
 and a grounding check throws away the whole response if it mentions an asset ID
